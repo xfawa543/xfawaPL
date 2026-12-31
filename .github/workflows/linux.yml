@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Checkout compiler
         uses: actions/checkout@v4
+        with:
+          ref: clean-publish
 
       - name: Download LLVM release
         run: |
