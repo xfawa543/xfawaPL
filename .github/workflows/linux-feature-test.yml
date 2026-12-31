@@ -1,0 +1,278 @@
+name: linux-feature-test
+
+# Comprehensive feature tests for xfawac on Linux
+# Tests compiler flags, optimization levels, and advanced features
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-feature-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout compiler
+        uses: actions/checkout@v4
+        with:
+          ref: clean-publish
+
+      - name: Download LLVM release
+        run: |
+          curl -L -o llvm-linux-x64.zip \
+            "https://github.com/xfawa543/xfawaPL_LLVM_build/releases/download/v1.0.0-linux/llvm-linux-x64.zip"
+          unzip -q llvm-linux-x64.zip
+          ls -lh llvm-linux/lib/cmake/llvm/LLVMConfig.cmake
+
+      - name: Configure xfawac
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_DIR="${{ github.workspace }}/llvm-linux/lib/cmake/llvm"
+
+      - name: Build xfawac
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Find and prepare runtime library
+        run: |
+          RTLIB_PATH=$(find build -name "xruntime.a" -type f | head -1)
+          if [ -z "$RTLIB_PATH" ]; then
+            echo "Error: xruntime.a not found"
+            exit 1
+          fi
+          mkdir -p build/internal
+          cp "$RTLIB_PATH" build/internal/xruntime.a
+          echo "Runtime library ready"
+
+      - name: Test - Version flag (-v)
+        run: |
+          echo "Testing version flag..."
+          ./build/xfawac -v
+          echo "✓ Version flag works"
+
+      - name: Test - Help flag (-h)
+        run: |
+          echo "Testing help flag..."
+          ./build/xfawac -h
+          echo "✓ Help flag works"
+
+      - name: Test - Optimization level -O0
+        run: |
+          cat > test_opt.xf <<'EOF'
+          #test {
+              fn compute(int n) {
+                  int sum = 0
+                  int i = 0
+                  while (i < n) {
+                      sum = sum + i
+                      i = i + 1
+                  }
+                  return sum
+              }
+              
+              fn main() {
+                  int result = compute(100)
+                  print("Sum of 0-99: " + string(result))
+              }
+          }
+          EOF
+          ./build/xfawac test_opt.xf -o test_opt_O0 -O0
+          ./test_opt_O0
+          echo "✓ -O0 (no optimization) works"
+
+      - name: Test - Optimization level -O1
+        run: |
+          ./build/xfawac test_opt.xf -o test_opt_O1 -O1
+          ./test_opt_O1
+          echo "✓ -O1 (basic optimization) works"
+
+      - name: Test - Optimization level -O2
+        run: |
+          ./build/xfawac test_opt.xf -o test_opt_O2 -O2
+          ./test_opt_O2
+          echo "✓ -O2 (standard optimization) works"
+
+      - name: Test - Optimization level -O3
+        run: |
+          ./build/xfawac test_opt.xf -o test_opt_O3 -O3
+          ./test_opt_O3
+          echo "✓ -O3 (aggressive optimization) works"
+
+      - name: Test - Emit LLVM IR
+        run: |
+          cat > test_simple.xf <<'EOF'
+          #test {
+              fn main() {
+                  print("Hello")
+              }
+          }
+          EOF
+          ./build/xfawac test_simple.xf --emit-llvm
+          if [ -f test_simple.ll ]; then
+            echo "✓ LLVM IR emitted"
+            head -20 test_simple.ll
+          else
+            echo "✗ LLVM IR file not found"
+            exit 1
+          fi
+
+      - name: Test - Emit Assembly
+        run: |
+          ./build/xfawac test_simple.xf --emit-asm
+          if [ -f test_simple.s ]; then
+            echo "✓ Assembly emitted"
+            head -20 test_simple.s
+          else
+            echo "✗ Assembly file not found"
+            exit 1
+          fi
+
+      - name: Test - Debug mode
+        run: |
+          ./build/xfawac test_simple.xf -o test_debug -d
+          ./test_debug
+          echo "✓ Debug mode works"
+
+      - name: Test - Keep temporary files
+        run: |
+          ./build/xfawac test_simple.xf -o test_keep -k
+          echo "✓ Keep temporary files works"
+
+      - name: Test - Output file specification
+        run: |
+          ./build/xfawac test_simple.xf -o custom_output
+          if [ -f custom_output ]; then
+            ./custom_output
+            echo "✓ Output file specification works"
+          else
+            echo "✗ Custom output file not found"
+            exit 1
+          fi
+
+      - name: Test - Performance comparison (O0 vs O3)
+        run: |
+          cat > test_perf.xf <<'EOF'
+          #test {
+              fn fib(int n) {
+                  if n <= 1 {
+                      return n
+                  }
+                  return fib(n - 1) + fib(n - 2)
+              }
+              
+              fn main() {
+                  int result = fib(25)
+                  print("fib(25) = " + string(result))
+              }
+          }
+          EOF
+          
+          echo "Compiling with -O0..."
+          ./build/xfawac test_perf.xf -o test_perf_O0 -O0
+          
+          echo "Compiling with -O3..."
+          ./build/xfawac test_perf.xf -o test_perf_O3 -O3
+          
+          echo "Running -O0 version..."
+          time ./test_perf_O0
+          
+          echo "Running -O3 version..."
+          time ./test_perf_O3
+          
+          echo "✓ Performance comparison complete"
+
+      - name: Test - Complex program with all features
+        run: |
+          cat > test_complex.xf <<'EOF'
+          #math {
+              fn factorial(int n) {
+                  if n <= 1 {
+                      return 1
+                  }
+                  return n * factorial(n - 1)
+              }
+              
+              fn isPrime(int n) {
+                  if n < 2 {
+                      return false
+                  }
+                  int i = 2
+                  while (i * i <= n) {
+                      if n % i == 0 {
+                          return false
+                      }
+                      i = i + 1
+                  }
+                  return true
+              }
+          }
+          
+          #test {
+              fn main() {
+                  print("Testing complex program...")
+                  
+                  // Test factorial
+                  int fact5 = math.factorial(5)
+                  print("5! = " + string(fact5))
+                  
+                  // Test prime checking
+                  bool is7prime = math.isPrime(7)
+                  print("7 is prime: " + string(is7prime))
+                  
+                  bool is10prime = math.isPrime(10)
+                  print("10 is prime: " + string(is10prime))
+                  
+                  // Test loops and arithmetic
+                  int sum = 0
+                  int i = 1
+                  while (i <= 10) {
+                      sum = sum + i
+                      i = i + 1
+                  }
+                  print("Sum 1-10: " + string(sum))
+                  
+                  print("Complex program completed!")
+              }
+          }
+          EOF
+          
+          ./build/xfawac test_complex.xf -o test_complex -O2
+          ./test_complex
+          echo "✓ Complex program with all features works"
+
+      - name: Test summary
+        run: |
+          echo "========================================="
+          echo "All Linux feature tests passed!"
+          echo "========================================="
+          echo ""
+          echo "Tested features:"
+          echo "  ✓ Version flag (-v)"
+          echo "  ✓ Help flag (-h)"
+          echo "  ✓ Optimization levels (-O0, -O1, -O2, -O3)"
+          echo "  ✓ LLVM IR emission (--emit-llvm)"
+          echo "  ✓ Assembly emission (--emit-asm)"
+          echo "  ✓ Debug mode (-d)"
+          echo "  ✓ Keep temporary files (-k)"
+          echo "  ✓ Output file specification (-o)"
+          echo "  ✓ Performance comparison (O0 vs O3)"
+          echo "  ✓ Complex program with all features"
+          echo ""
+          echo "Compiler version:"
+          ./build/xfawac -v
+
+      - name: Upload test artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-feature-test-results
+          path: |
+            test_*
+            !test_*.xf
+            *.ll
+            *.s
+          if-no-files-found: warn
