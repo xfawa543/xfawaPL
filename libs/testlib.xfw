@@ -1,0 +1,37 @@
+#[meta]
+library: testlib
+version: 1.0.0
+author: xfawa tester
+description: Test xfw library with class exports
+
+#testlib {
+    fn helper(string msg) {
+        print("helper: " + msg)
+    }
+
+    fn testlib:greet(string name) {
+        print("Hello from testlib, " + name + "!")
+    }
+}
+
+class ExportedModel {
+    baseCube = x3d.box(
+        position=(0, 0, 0)
+        size=(2, 2, 2)
+        color=#3366CC
+    )
+    topSphere = x3d.sphere(
+        position=(0, 1, 0)
+        radius=0.8
+        color=#FFAA00
+    )
+}
+
+class AnotherModel {
+    plane1 = x3d.plane(
+        position=(0, 0, 0)
+        size=(10, 10)
+        color=#FFFFFF
+    )
+}
+

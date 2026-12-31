@@ -1,0 +1,12 @@
+#[meta] {
+    author: xfawa
+    version: 1.0.0
+    description: "Test mod for meta block feature"
+    license: MIT
+}
+
+#test_meta {
+    fn main() {
+        "print" => "pr"
+    }
+}

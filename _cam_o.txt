@@ -1,0 +1,72 @@
+[OpenGLBackend] pf=7 desc=83 flags=0x00008225 generic=0 genAccel=0 supportGdi=0 dbuf=1
+[OpenGLBackend] GL_RENDERER=Intel(R) HD Graphics 5500 GL_VERSION=4.4.0 - Build 20.19.15.5126 GL_VENDOR=Intel
+[OpenGLBackend] XFAWA_NO_VSYNC: proc=1 swapInterval(0)=1
+[MeshPath] extraction #1 (FIRST): 12 chunks (12 jobs/4 workers, grid 2x3x2 of 16x4x16 cells, world 17x8x17), 21864 tris, 12.0 ms
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=0 pitch=-20 fov=70 camActive=1  meshLit=28653 marchLit=26739  silhouetteDiff=1952/129600 (1.51%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+[MeshSelftest] cam=(8.0,9.0,25.0) yaw=-483 pitch=-89 fov=70 camActive=1  meshLit=7581 marchLit=6003  silhouetteDiff=1594/129600 (1.23%)
+[MeshSelftest] PASS (tolerance 5.0%)
+
+========== xfawaPL Profiler Report ==========
+Frames: 20
+
+--- Timing (ms/frame avg) ---
+  Frame Total:      5518.390 ms  (   0.2 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.293 ms  (  0.0%)
+  GDI Paint:           0.019 ms  (  0.0%)
+  Backend (GL):       12.409 ms  (  0.2%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+[Bench] captured 20 frames, exiting.

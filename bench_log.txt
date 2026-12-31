@@ -1,0 +1,6 @@
+[OpenGLBackend] pf=7 desc=83 flags=0x00008225 generic=0 genAccel=0 supportGdi=0 dbuf=1
+[OpenGLBackend] GL_RENDERER=Intel(R) HD Graphics 5500 GL_VERSION=4.4.0 - Build 20.19.15.5126 GL_VENDOR=Intel
+[OpenGLBackend] XFAWA_MESH_AA='xaa ' ignored (none|fxaa|msaa2|msaa4|smaa|xaa|xaa4)
+[OpenGLBackend] NONE default blit-resolve enabled (FBO 0 → resolveFbo readback)
+[Frame] seq=0 total=174.662 gap=15.171 be=75.081 meshR=0.000 sky=0.000 upd=0.000 cmp=3.057 gdi=0.001 preUp=24.791 quad=3.661 flush=0.739 swap=45.864 aa=0.000 resolve=0.000
+[MeshPath] extraction #1 (FIRST): 8 chunks (28 jobs/4 workers, grid 2x7x2 of 16x4x16 cells, world 24x24x24), 636 tris, 17.2 ms

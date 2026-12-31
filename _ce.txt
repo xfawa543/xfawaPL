@@ -1,0 +1,1 @@
+[warning:syntax] Implicit type declaration for variable 'speed'. Consider using explicit type declaration (e.g., int speed = ...) at line 66

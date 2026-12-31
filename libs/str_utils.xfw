@@ -1,0 +1,36 @@
+// xfw library file example - String utility library
+// Demonstrates different namespace
+
+#[meta] {
+    author: xfawa
+    version: 1.0.0
+    description: "String utility library for xfawaPL"
+    license: MIT
+    library: str_utils
+}
+
+#str_utils {
+    // Exported function: string concatenation
+    fn str:concat(string a, string b) {
+        return a + b
+    }
+    
+    // Exported function: string repeat
+    fn str:repeat(string s, int n) {
+        int i = 0
+        string result = ""
+        while (i < n) {
+            result = result + s
+            i = i + 1
+        }
+        return result
+    }
+    
+    // Exported function: string length (simplified)
+    fn str:length(string s) {
+        // This requires compiler support for built-in functions
+        print("Length calculation")
+        return 0
+    }
+}
+

@@ -1,0 +1,1429 @@
+[OpenCL] Backend initialized: device=000001DF0DC4A8D0
+[Backend] Using OpenCL compute backend.
+[OpenCL] sdSphere kernel: 100 tests, 0 mismatches, maxDiff=0.00e+00
+[OpenCL] sdSphere: PASS (CPU == GPU)
+[OpenCL] sdBox kernel: 100 tests, 0 mismatches, maxDiff=2.38e-07
+[OpenCL] sdBox: PASS (CPU == GPU)
+[OpenCL] sdPrimitive kernel: 160 tests (8 types), 0 mismatches, maxDiff=1.19e-07
+  type 2 (box     ): 0 mismatches, maxDiff=2.98e-08
+  type 3 (sphere  ): 0 mismatches, maxDiff=1.19e-07
+  type 4 (plane   ): 0 mismatches, maxDiff=5.96e-08
+  type 5 (cylinder): 0 mismatches, maxDiff=0.00e+00
+  type 6 (capsule ): 0 mismatches, maxDiff=1.19e-07
+  type 7 (cone    ): 0 mismatches, maxDiff=8.94e-08
+  type 8 (torus   ): 0 mismatches, maxDiff=5.96e-08
+  type 9 (mesh    ): 0 mismatches, maxDiff=1.19e-07
+[OpenCL] sdPrimitive: PASS (CPU == GPU)
+[OpenCL] sdSceneMulti kernel: 100 tests (4 objects), 0 mismatches, maxDiff=1.79e-07
+[OpenCL] sdSceneMulti: PASS (CPU == GPU)
+[OpenCL] sdNormal kernel: 90 tests (3 objects), 0 mismatches, maxDotDiff=1.79e-07
+[OpenCL] sdNormal: PASS (CPU == GPU)
+[OpenCL] sdShadow kernel: 50 tests (2 objects), 0 mismatches, maxDiff=5.66e-06
+[OpenCL] sdShadow: PASS (CPU == GPU)
+[OpenCL] sdLighting kernel: 40 tests, 0 mismatches
+[OpenCL] sdLighting: PASS (CPU == GPU)
+  [15,10] CPU=#3F3F3F GPU=#324467
+  [15,11] CPU=#292929 GPU=#060606
+  [16,11] CPU=#080706 GPU=#0E0906
+  [15,12] CPU=#212121 GPU=#080808
+  [16,12] CPU=#0B0908 GPU=#180D08
+  [15,13] CPU=#292929 GPU=#0E0E0E
+  [16,13] CPU=#110D0B GPU=#2F170B
+  [17,13] CPU=#0A0B09 GPU=#0D1109
+  [15,14] CPU=#3F3F3F GPU=#384E74
+  [16,14] CPU=#131110 GPU=#361D10
+[OpenCL] sdRender kernel: 32x24 = 768 pixels, 24 mismatches (tolerance=5/ch)
+[OpenCL] sdRender: PASS (CPU ~= GPU, 24/768 pixel diffs within FP tolerance)
+
+========== xfawaPL Profiler Report ==========
+Frames: 10
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        30.989 ms  (  32.3 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.565 ms  (  1.8%)
+  GDI Paint:           0.141 ms  (  0.5%)
+  Backend (GL):        5.143 ms  ( 16.6%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 20
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        27.955 ms  (  35.8 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.522 ms  (  1.9%)
+  GDI Paint:           0.130 ms  (  0.5%)
+  Backend (GL):        3.650 ms  ( 13.1%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 30
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.587 ms  (  42.4 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.491 ms  (  2.1%)
+  GDI Paint:           0.126 ms  (  0.5%)
+  Backend (GL):        3.088 ms  ( 13.1%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 40
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.192 ms  (  47.2 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.492 ms  (  2.3%)
+  GDI Paint:           0.129 ms  (  0.6%)
+  Backend (GL):        2.924 ms  ( 13.8%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 50
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        19.787 ms  (  50.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.498 ms  (  2.5%)
+  GDI Paint:           0.128 ms  (  0.6%)
+  Backend (GL):        2.708 ms  ( 13.7%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 60
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        19.030 ms  (  52.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.501 ms  (  2.6%)
+  GDI Paint:           0.128 ms  (  0.7%)
+  Backend (GL):        2.627 ms  ( 13.8%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 70
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        18.844 ms  (  53.1 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.502 ms  (  2.7%)
+  GDI Paint:           0.125 ms  (  0.7%)
+  Backend (GL):        2.518 ms  ( 13.4%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 80
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        19.022 ms  (  52.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.506 ms  (  2.7%)
+  GDI Paint:           0.126 ms  (  0.7%)
+  Backend (GL):        2.433 ms  ( 12.8%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 90
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        20.164 ms  (  49.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.507 ms  (  2.5%)
+  GDI Paint:           0.134 ms  (  0.7%)
+  Backend (GL):        2.396 ms  ( 11.9%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 100
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.039 ms  (  47.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.505 ms  (  2.4%)
+  GDI Paint:           0.134 ms  (  0.6%)
+  Backend (GL):        2.440 ms  ( 11.6%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 110
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.661 ms  (  46.2 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.507 ms  (  2.3%)
+  GDI Paint:           0.134 ms  (  0.6%)
+  Backend (GL):        2.395 ms  ( 11.1%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 120
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        22.474 ms  (  44.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.526 ms  (  2.3%)
+  GDI Paint:           0.133 ms  (  0.6%)
+  Backend (GL):        2.397 ms  ( 10.7%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 130
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.318 ms  (  42.9 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.524 ms  (  2.2%)
+  GDI Paint:           0.132 ms  (  0.6%)
+  Backend (GL):        2.358 ms  ( 10.1%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 140
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.998 ms  (  41.7 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.531 ms  (  2.2%)
+  GDI Paint:           0.134 ms  (  0.6%)
+  Backend (GL):        2.360 ms  (  9.8%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 150
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        24.549 ms  (  40.7 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.530 ms  (  2.2%)
+  GDI Paint:           0.134 ms  (  0.5%)
+  Backend (GL):        2.386 ms  (  9.7%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 160
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        24.778 ms  (  40.4 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.531 ms  (  2.1%)
+  GDI Paint:           0.135 ms  (  0.5%)
+  Backend (GL):        2.348 ms  (  9.5%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 170
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        24.112 ms  (  41.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.530 ms  (  2.2%)
+  GDI Paint:           0.154 ms  (  0.6%)
+  Backend (GL):        2.325 ms  (  9.6%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 180
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.354 ms  (  42.8 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.524 ms  (  2.2%)
+  GDI Paint:           0.151 ms  (  0.6%)
+  Backend (GL):        2.302 ms  (  9.9%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 190
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        22.675 ms  (  44.1 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.519 ms  (  2.3%)
+  GDI Paint:           0.150 ms  (  0.7%)
+  Backend (GL):        2.310 ms  ( 10.2%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 200
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        22.049 ms  (  45.4 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.510 ms  (  2.3%)
+  GDI Paint:           0.149 ms  (  0.7%)
+  Backend (GL):        2.314 ms  ( 10.5%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 210
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.480 ms  (  46.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.505 ms  (  2.3%)
+  GDI Paint:           0.147 ms  (  0.7%)
+  Backend (GL):        2.305 ms  ( 10.7%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 220
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.154 ms  (  47.3 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.500 ms  (  2.4%)
+  GDI Paint:           0.146 ms  (  0.7%)
+  Backend (GL):        2.303 ms  ( 10.9%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 230
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.556 ms  (  46.4 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.502 ms  (  2.3%)
+  GDI Paint:           0.144 ms  (  0.7%)
+  Backend (GL):        2.275 ms  ( 10.6%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 240
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.870 ms  (  45.7 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.502 ms  (  2.3%)
+  GDI Paint:           0.150 ms  (  0.7%)
+  Backend (GL):        2.266 ms  ( 10.4%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 250
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.795 ms  (  45.9 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.500 ms  (  2.3%)
+  GDI Paint:           0.148 ms  (  0.7%)
+  Backend (GL):        2.253 ms  ( 10.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 260
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        21.683 ms  (  46.1 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.500 ms  (  2.3%)
+  GDI Paint:           0.147 ms  (  0.7%)
+  Backend (GL):        2.234 ms  ( 10.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 270
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        22.169 ms  (  45.1 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.500 ms  (  2.3%)
+  GDI Paint:           0.146 ms  (  0.7%)
+  Backend (GL):        2.239 ms  ( 10.1%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 280
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        22.484 ms  (  44.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.500 ms  (  2.2%)
+  GDI Paint:           0.146 ms  (  0.6%)
+  Backend (GL):        2.221 ms  (  9.9%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 290
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        22.892 ms  (  43.7 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.505 ms  (  2.2%)
+  GDI Paint:           0.146 ms  (  0.6%)
+  Backend (GL):        2.206 ms  (  9.6%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 300
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.305 ms  (  42.9 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.502 ms  (  2.2%)
+  GDI Paint:           0.146 ms  (  0.6%)
+  Backend (GL):        2.202 ms  (  9.4%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 310
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.690 ms  (  42.2 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.506 ms  (  2.1%)
+  GDI Paint:           0.145 ms  (  0.6%)
+  Backend (GL):        2.203 ms  (  9.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 320
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.889 ms  (  41.9 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.516 ms  (  2.2%)
+  GDI Paint:           0.145 ms  (  0.6%)
+  Backend (GL):        2.202 ms  (  9.2%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 330
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        24.049 ms  (  41.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.517 ms  (  2.1%)
+  GDI Paint:           0.144 ms  (  0.6%)
+  Backend (GL):        2.211 ms  (  9.2%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 340
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        24.146 ms  (  41.4 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.517 ms  (  2.1%)
+  GDI Paint:           0.144 ms  (  0.6%)
+  Backend (GL):        2.207 ms  (  9.1%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 350
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        24.126 ms  (  41.4 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.518 ms  (  2.1%)
+  GDI Paint:           0.143 ms  (  0.6%)
+  Backend (GL):        2.204 ms  (  9.1%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 360
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        24.047 ms  (  41.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.519 ms  (  2.2%)
+  GDI Paint:           0.142 ms  (  0.6%)
+  Backend (GL):        2.204 ms  (  9.2%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 370
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.912 ms  (  41.8 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.519 ms  (  2.2%)
+  GDI Paint:           0.141 ms  (  0.6%)
+  Backend (GL):        2.202 ms  (  9.2%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 380
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.761 ms  (  42.1 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.518 ms  (  2.2%)
+  GDI Paint:           0.141 ms  (  0.6%)
+  Backend (GL):        2.188 ms  (  9.2%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 390
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.629 ms  (  42.3 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.517 ms  (  2.2%)
+  GDI Paint:           0.140 ms  (  0.6%)
+  Backend (GL):        2.190 ms  (  9.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 400
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.500 ms  (  42.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.517 ms  (  2.2%)
+  GDI Paint:           0.139 ms  (  0.6%)
+  Backend (GL):        2.177 ms  (  9.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 410
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.450 ms  (  42.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.516 ms  (  2.2%)
+  GDI Paint:           0.138 ms  (  0.6%)
+  Backend (GL):        2.178 ms  (  9.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 420
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.454 ms  (  42.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.516 ms  (  2.2%)
+  GDI Paint:           0.139 ms  (  0.6%)
+  Backend (GL):        2.181 ms  (  9.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 430
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.498 ms  (  42.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.515 ms  (  2.2%)
+  GDI Paint:           0.141 ms  (  0.6%)
+  Backend (GL):        2.205 ms  (  9.4%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 440
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.553 ms  (  42.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.514 ms  (  2.2%)
+  GDI Paint:           0.143 ms  (  0.6%)
+  Backend (GL):        2.222 ms  (  9.4%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 450
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.656 ms  (  42.3 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.514 ms  (  2.2%)
+  GDI Paint:           0.144 ms  (  0.6%)
+  Backend (GL):        2.244 ms  (  9.5%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 460
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.791 ms  (  42.0 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.515 ms  (  2.2%)
+  GDI Paint:           0.148 ms  (  0.6%)
+  Backend (GL):        2.254 ms  (  9.5%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 470
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        23.952 ms  (  41.7 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.518 ms  (  2.2%)
+  GDI Paint:           0.151 ms  (  0.6%)
+  Backend (GL):        2.271 ms  (  9.5%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 476
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        24.062 ms  (  41.6 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.517 ms  (  2.1%)
+  GDI Paint:           0.152 ms  (  0.6%)
+  Backend (GL):        2.292 ms  (  9.5%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+=============================================
+
+

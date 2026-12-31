@@ -1,0 +1,3822 @@
+================================================================================
+renderer_debug_context.txt — xfawaPL renderer core reference
+================================================================================
+
+PURPOSE
+  Single-file reference of the core renderer code paths for LLM/agent debugging.
+  Verbatim copies (with source line references) of everything related to:
+    Dual Contouring / Surface extraction
+    Chunk world generation
+    Mesh build + Mesh render
+    Backend (IRenderBackend / OpenGL / CPU / OpenCL)
+    Composite + blit (WM_PAINT pipeline)
+    Camera + culling
+    Performance timing (XRProfiler)
+  plus the measured stress-test / benchmark statistics at the end.
+  No code is modified by this file; it is a read-only extraction.
+
+SOURCE MAP (line numbers are in the current working tree)
+  src/runtime/xfawa_winrt.cpp                (3878 lines, main runtime + mesh main path)
+  src/runtime/xraphics/math/Vec3.h
+  src/runtime/xraphics/math/Mat4.h
+  src/runtime/xraphics/math/Frustum.h
+  src/runtime/xraphics/scene/SDFScene.h
+  src/runtime/xraphics/scene/RenderScene.h
+  src/runtime/xraphics/surface/SurfaceExtractor.h
+  src/runtime/xraphics/renderer/IRenderBackend.h
+  src/runtime/xraphics/renderer/opengl/OpenGLBackend.h / .cpp
+  src/runtime/xraphics/renderer/cpu/CPUBackend.h / .cpp
+  src/runtime/xraphics/renderer/opencl/OpenCLBackend.h / .cpp
+  src/runtime/xraphics/renderer/opencl/SDFPrimitivesSource.h   (shared SDF formulas)
+  src/runtime/xraphics/renderer/opencl/DCExtractSource.h       (P4 OpenCL DC kernels)
+  src/runtime/xraphics/renderer/opencl/kernels/sd_primitives.cl  (single source of truth)
+  src/runtime/xraphics/renderer/opencl/kernels/dc_extract.cl     (P4 kernel source)
+
+ENVIRONMENT GATING (mesh main path)
+  XFAWA_MESH          =1  enable the P6 chunked-mesh main path (else legacy march)
+  XFAWA_MESH_SELFTEST =1  per-frame march-vs-mesh silhouette self-test
+  XFAWA_BENCH_FRAMES  =N  auto-close the window after N frames with a forced report
+
+HOW THE PIECES CONNECT (P6 main path, 方案D background extraction)
+  xr_add_scene_object() -> SDFModel::Put() slot update (bumps sdfModel.version only
+    when a param actually changed) -> WM_PAINT: RebuildAcceleration() on version
+    change -> meshPathRenderFrame() -> [version changed] extraction mode split:
+      sync (XFAWA_BENCH_FRAMES / XFAWA_MESH_SELFTEST set): meshPathExtractModel()
+        runs blocking on the render thread (exact prior semantics for timings and
+        the silhouette self-test)
+      interactive: meshPathRequestExtract() snapshots the model on the render
+        thread and hands it to a background worker thread (方案D); the worker
+        extracts into a fresh MeshPathCache and publishes it atomically via
+        shared_ptr swap under g_meshCacheMutex. Frames before publication return
+        early with g_meshPathPending=true, which skips the legacy march fallback
+        (it would block the render thread on 65k+ primitive scenes).
+    -> DualContouringExtractor per 16x4x16 chunk (+1-cell margin), multithreaded
+       worker pool -> shared_ptr<MeshPathCache> g_meshCacheCurrent (published
+       cache, shared_ptr keeps rasters alive) -> per-frame frustum cull
+       (boxInFrustum) -> OpenGLBackend::RenderMeshes() (per-cookie VBO/IBO cache,
+       one readback) -> meshPathBlitToDIB() -> GDI 2D overdraw ->
+       glBackend.Present(). Profiling accumulates into XRProfiler every frame;
+       printed every 10 frames and on window close / bench.
+
+================================================================================
+1. 3D MATH LIBRARY  (src/runtime/xfawa_winrt.cpp:1588-1719, math/Vec3.h,
+                     math/Mat4.h, math/Frustum.h)
+================================================================================
+
+Note on Vec3: shared cross-TU guard XR_MATH_VEC3_DEFINED. xfawa_winrt.cpp declares
+its own local `struct Vec3` + helpers (below); SDFScene.h includes math/Vec3.h.
+Whichever is included first wins; the other side skips its definitions.
+
+--- xfawa_winrt.cpp:1588-1601 (local math, Vec3 guarded) ---
+#ifndef XR_MATH_VEC3_DEFINED
+struct Vec3 { float x, y, z; };
+#endif
+struct Mat4 { float m[4][4]; };
+
+// Fast inverse sqrt (must be before vec3_norm)
+__forceinline static float fastInvSqrt(float x) {
+    float half = 0.5f * x;
+    int i = *(int*)&x;
+    i = 0x5f3759df - (i >> 1);
+    x = *(float*)&i;
+    return x * (1.5f - half * x * x);
+}
+
+--- xfawa_winrt.cpp:1603-1618 (guarded vec3 helpers; identical to math/Vec3.h) ---
+#ifndef XR_MATH_VEC3_DEFINED
+__forceinline static Vec3 vec3_add(Vec3 a, Vec3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
+__forceinline static Vec3 vec3_sub(Vec3 a, Vec3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
+__forceinline static Vec3 vec3_scale(Vec3 v, float s) { return {v.x*s, v.y*s, v.z*s}; }
+__forceinline static float vec3_dot(Vec3 a, Vec3 b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+__forceinline static Vec3 vec3_cross(Vec3 a, Vec3 b) {
+    return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
+}
+__forceinline static float vec3_len(Vec3 v) { return sqrtf(v.x*v.x + v.y*v.y + v.z*v.z); }
+__forceinline static Vec3 vec3_norm(Vec3 v) {
+    float l2 = v.x*v.x + v.y*v.y + v.z*v.z;
+    if (l2 == 0) return {0, 0, 0};
+    float inv = fastInvSqrt(l2);
+    return {v.x*inv, v.y*inv, v.z*inv};
+}
+#endif // XR_MATH_VEC3_DEFINED
+
+--- math/Vec3.h (full) ---
+#pragma once
+#include <cmath>
+
+// Shared cross-TU guard: xfawa_winrt.cpp historically declares its own local
+// `struct Vec3` + vec3_* helpers (3D Math Library section). SDFScene.h includes
+// this header, so both must agree on a single definition. Whichever is included
+// first wins; the other side checks this macro and skips its own definitions.
+#ifndef XR_MATH_VEC3_DEFINED
+#define XR_MATH_VEC3_DEFINED
+
+struct Vec3 {
+    float x, y, z;
+};
+
+inline Vec3 vec3_add(Vec3 a, Vec3 b) { return {a.x+b.x, a.y+b.y, a.z+b.z}; }
+inline Vec3 vec3_sub(Vec3 a, Vec3 b) { return {a.x-b.x, a.y-b.y, a.z-b.z}; }
+inline Vec3 vec3_scale(Vec3 v, float s) { return {v.x*s, v.y*s, v.z*s}; }
+inline float vec3_dot(Vec3 a, Vec3 b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+inline Vec3 vec3_cross(Vec3 a, Vec3 b) {
+    return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x};
+}
+inline float vec3_len(Vec3 v) { return sqrtf(v.x*v.x + v.y*v.y + v.z*v.z); }
+inline Vec3 vec3_norm(Vec3 v) {
+    float l = vec3_len(v);
+    if (l < 1e-8f) return {0,0,0};
+    float inv = 1.0f / l;
+    return {v.x*inv, v.y*inv, v.z*inv};
+}
+
+#endif // XR_MATH_VEC3_DEFINED
+
+--- xfawa_winrt.cpp:1620-1678 (Mat4 helpers; identical to math/Mat4.h) ---
+static Mat4 mat4_identity() {
+    Mat4 m = {};
+    for (int i = 0; i < 4; i++) m.m[i][i] = 1.0f;
+    return m;
+}
+static Mat4 mat4_rotate_y(float angle) {
+    Mat4 m = mat4_identity();
+    float c = cosf(angle), s = sinf(angle);
+    m.m[0][0] = c;  m.m[0][2] = s;
+    m.m[2][0] = -s; m.m[2][2] = c;
+    return m;
+}
+static Mat4 mat4_mul(Mat4 a, Mat4 b) {
+    Mat4 r = {};
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            for (int k = 0; k < 4; k++)
+                r.m[i][j] += a.m[i][k] * b.m[k][j];
+    return r;
+}
+
+// For rotation matrix, inverse = transpose (orthogonal matrix)
+static Mat4 mat4_transpose(Mat4 m) {
+    Mat4 r;
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            r.m[i][j] = m.m[j][i];
+    return r;
+}
+static Mat4 mat4_perspective(float fovY, float aspect, float zNear, float zFar) {
+    float tanHalf = tanf(fovY * 0.5f);
+    Mat4 m = {};
+    m.m[0][0] = 1.0f / (aspect * tanHalf);
+    m.m[1][1] = 1.0f / tanHalf;
+    m.m[2][2] = -(zFar + zNear) / (zFar - zNear);
+    m.m[2][3] = -(2.0f * zFar * zNear) / (zFar - zNear);
+    m.m[3][2] = -1.0f;
+    return m;
+}
+static Vec3 mat4_mul_vec3(Mat4 m, Vec3 v) {
+    return {
+        m.m[0][0]*v.x + m.m[0][1]*v.y + m.m[0][2]*v.z + m.m[0][3],
+        m.m[1][0]*v.x + m.m[1][1]*v.y + m.m[1][2]*v.z + m.m[1][3],
+        m.m[2][0]*v.x + m.m[2][1]*v.y + m.m[2][2]*v.z + m.m[2][3]
+    };
+}
+static Mat4 mat4_look_at(Vec3 eye, Vec3 target, Vec3 up) {
+    Vec3 f = vec3_norm(vec3_sub(target, eye));
+    Vec3 s = vec3_norm(vec3_cross(f, up));
+    Vec3 u = vec3_cross(s, f);
+    Mat4 m = mat4_identity();
+    m.m[0][0]=s.x; m.m[0][1]=s.y; m.m[0][2]=s.z;
+    m.m[1][0]=u.x; m.m[1][1]=u.y; m.m[1][2]=u.z;
+    m.m[2][0]=-f.x; m.m[2][1]=-f.y; m.m[2][2]=-f.z;
+    m.m[0][3]=-vec3_dot(s, eye);
+    m.m[1][3]=-vec3_dot(u, eye);
+    m.m[2][3]=vec3_dot(f, eye);
+    return m;
+}
+
+--- math/Mat4.h (full, note: mat4_mul_vec3 here divides by w) ---
+#pragma once
+#include "Vec3.h"
+
+struct Mat4 {
+    float m[4][4];
+};
+
+inline Mat4 mat4_identity() {
+    Mat4 m = {};
+    m.m[0][0] = m.m[1][1] = m.m[2][2] = m.m[3][3] = 1.0f;
+    return m;
+}
+
+inline Mat4 mat4_mul(Mat4 a, Mat4 b) {
+    Mat4 r = {};
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            for (int k = 0; k < 4; k++)
+                r.m[i][j] += a.m[i][k] * b.m[k][j];
+    return r;
+}
+
+inline Vec3 mat4_mul_vec3(Mat4 m, Vec3 v) {
+    float w = m.m[3][0]*v.x + m.m[3][1]*v.y + m.m[3][2]*v.z + m.m[3][3];
+    float invW = (fabsf(w) > 1e-8f) ? 1.0f / w : 1.0f;
+    return {
+        (m.m[0][0]*v.x + m.m[0][1]*v.y + m.m[0][2]*v.z + m.m[0][3]) * invW,
+        (m.m[1][0]*v.x + m.m[1][1]*v.y + m.m[1][2]*v.z + m.m[1][3]) * invW,
+        (m.m[2][0]*v.x + m.m[2][1]*v.y + m.m[2][2]*v.z + m.m[2][3]) * invW
+    };
+}
+
+inline Mat4 mat4_transpose(Mat4 m) {
+    Mat4 r;
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            r.m[i][j] = m.m[j][i];
+    return r;
+}
+
+inline Mat4 mat4_perspective(float fovY, float aspect, float zNear, float zFar) {
+    float tanHalf = tanf(fovY * 0.5f);
+    Mat4 m = {};
+    m.m[0][0] = 1.0f / (aspect * tanHalf);
+    m.m[1][1] = 1.0f / tanHalf;
+    m.m[2][2] = -(zFar + zNear) / (zFar - zNear);
+    m.m[2][3] = -(2.0f * zFar * zNear) / (zFar - zNear);
+    m.m[3][2] = -1.0f;
+    return m;
+}
+
+inline Mat4 mat4_look_at(Vec3 eye, Vec3 target, Vec3 up) {
+    Vec3 f = vec3_norm(vec3_sub(target, eye));
+    Vec3 s = vec3_norm(vec3_cross(f, up));
+    Vec3 u = vec3_cross(s, f);
+    Mat4 m = mat4_identity();
+    m.m[0][0] = s.x;  m.m[0][1] = s.y;  m.m[0][2] = s.z;
+    m.m[1][0] = u.x;  m.m[1][1] = u.y;  m.m[1][2] = u.z;
+    m.m[2][0] = -f.x; m.m[2][1] = -f.y; m.m[2][2] = -f.z;
+    m.m[0][3] = -vec3_dot(s, eye);
+    m.m[1][3] = -vec3_dot(u, eye);
+    m.m[2][3] =  vec3_dot(f, eye);
+    return m;
+}
+
+--- xfawa_winrt.cpp:1680-1719 (Frustum culling; math/Frustum.h has the same
+   Gribb-Hartmann extraction in a struct + isSphereVisible) ---
+// --- Frustum Culling ---
+struct FrustumPlane { float a, b, c, d; };
+struct Frustum { FrustumPlane planes[6]; };
+
+static Frustum frustumFromViewProj(Mat4 vp) {
+    Frustum f;
+    f.planes[0] = { vp.m[0][3]+vp.m[0][0], vp.m[1][3]+vp.m[1][0], vp.m[2][3]+vp.m[2][0], vp.m[3][3]+vp.m[3][0] };
+    f.planes[1] = { vp.m[0][3]-vp.m[0][0], vp.m[1][3]-vp.m[1][0], vp.m[2][3]-vp.m[2][0], vp.m[3][3]-vp.m[3][0] };
+    f.planes[2] = { vp.m[0][3]+vp.m[0][1], vp.m[1][3]+vp.m[1][1], vp.m[2][3]+vp.m[2][1], vp.m[3][3]+vp.m[3][1] };
+    f.planes[3] = { vp.m[0][3]-vp.m[0][1], vp.m[1][3]-vp.m[1][1], vp.m[2][3]-vp.m[2][1], vp.m[3][3]-vp.m[3][1] };
+    f.planes[4] = { vp.m[0][3]+vp.m[0][2], vp.m[1][3]+vp.m[1][2], vp.m[2][3]+vp.m[2][2], vp.m[3][3]+vp.m[3][2] };
+    f.planes[5] = { vp.m[0][3]-vp.m[0][2], vp.m[1][3]-vp.m[1][2], vp.m[2][3]-vp.m[2][2], vp.m[3][3]-vp.m[3][2] };
+    for (int i = 0; i < 6; i++) {
+        float len = sqrtf(f.planes[i].a*f.planes[i].a + f.planes[i].b*f.planes[i].b + f.planes[i].c*f.planes[i].c);
+        if (len > 1e-8f) { float inv = 1.0f/len; f.planes[i].a*=inv; f.planes[i].b*=inv; f.planes[i].c*=inv; f.planes[i].d*=inv; }
+    }
+    return f;
+}
+
+static bool sphereInFrustum(const Frustum& f, Vec3 center, float radius) {
+    for (int i = 0; i < 6; i++) {
+        float dist = f.planes[i].a*center.x + f.planes[i].b*center.y + f.planes[i].c*center.z + f.planes[i].d;
+        if (dist < -radius) return false;
+    }
+    return true;
+}
+
+// AABB vs frustum (positive-vertex / n-vertex test). Uses the SDFScene Bounds
+// type; the runtime's FrustumPlane layout matches the planes from the shared
+// view-projection extraction.
+static bool boxInFrustum(const Frustum& f, const Bounds& b) {
+    for (int i = 0; i < 6; i++) {
+        const FrustumPlane& p = f.planes[i];
+        float vx = p.a > 0.0f ? b.max.x : b.min.x;
+        float vy = p.b > 0.0f ? b.max.y : b.min.y;
+        float vz = p.c > 0.0f ? b.max.z : b.min.z;
+        if (p.a * vx + p.b * vy + p.c * vz + p.d < 0.0f) return false;
+    }
+    return true;
+}
+
+--- math/Frustum.h (full) ---
+#pragma once
+#include "Vec3.h"
+#include "Mat4.h"
+
+struct Plane {
+    float a, b, c, d; // ax + by + cz + d = 0
+};
+
+struct Frustum {
+    Plane planes[6]; // left, right, bottom, top, near, far
+
+    static Frustum fromViewProjection(Mat4 vp) {
+        Frustum f;
+        // Left
+        f.planes[0] = { vp.m[0][3]+vp.m[0][0], vp.m[1][3]+vp.m[1][0], vp.m[2][3]+vp.m[2][0], vp.m[3][3]+vp.m[3][0] };
+        // Right
+        f.planes[1] = { vp.m[0][3]-vp.m[0][0], vp.m[1][3]-vp.m[1][0], vp.m[2][3]-vp.m[2][0], vp.m[3][3]-vp.m[3][0] };
+        // Bottom
+        f.planes[2] = { vp.m[0][3]+vp.m[0][1], vp.m[1][3]+vp.m[1][1], vp.m[2][3]+vp.m[2][1], vp.m[3][3]+vp.m[3][1] };
+        // Top
+        f.planes[3] = { vp.m[0][3]-vp.m[0][1], vp.m[1][3]-vp.m[1][1], vp.m[2][3]-vp.m[2][1], vp.m[3][3]-vp.m[3][1] };
+        // Near
+        f.planes[4] = { vp.m[0][3]+vp.m[0][2], vp.m[1][3]+vp.m[1][2], vp.m[2][3]+vp.m[2][2], vp.m[3][3]+vp.m[3][2] };
+        // Far
+        f.planes[5] = { vp.m[0][3]-vp.m[0][2], vp.m[1][3]-vp.m[1][2], vp.m[2][3]-vp.m[2][2], vp.m[3][3]-vp.m[3][2] };
+
+        for (int i = 0; i < 6; i++) {
+            float len = sqrtf(f.planes[i].a*f.planes[i].a + f.planes[i].b*f.planes[i].b + f.planes[i].c*f.planes[i].c);
+            if (len > 1e-8f) {
+                float inv = 1.0f / len;
+                f.planes[i].a *= inv;
+                f.planes[i].b *= inv;
+                f.planes[i].c *= inv;
+                f.planes[i].d *= inv;
+            }
+        }
+        return f;
+    }
+
+    bool isSphereVisible(Vec3 center, float radius) const {
+        for (int i = 0; i < 6; i++) {
+            float dist = planes[i].a*center.x + planes[i].b*center.y + planes[i].c*center.z + planes[i].d;
+            if (dist < -radius) return false;
+        }
+        return true;
+    }
+};
+
+================================================================================
+2. SHARED SDF PRIMITIVES  (SINGLE SOURCE OF TRUTH)
+   opencl/kernels/sd_primitives.cl, embedded as SDFPrimitivesSource.h; included
+   verbatim by SDFScene.h, OpenCLBackend.cpp, and xfawa_winrt.cpp (with the
+   fmax/fmin/fabs/sqrt/cos/sin -> fmaxf/... macro mapping, xfawa_winrt.cpp:1997-2014
+   and SDFScene.h:119-131).
+================================================================================
+#pragma once
+static const char* SDF_PRIMITIVES_SOURCE = R"SDFPRIM(
+// sd_primitives.cl - SINGLE SOURCE OF TRUTH for all SDF primitive formulas.
+//
+// This file is written in portable scalar C so it compiles unchanged in two
+// languages:
+//   - OpenCL C 1.2: embedded into the OpenCL program (see
+//     SDFPrimitivesSource.h, generated by tools/gen_sdf_primitives.ps1).
+//   - C++ (CPU reference): included by xfawa_winrt.cpp for the CPU ray-march
+//     reference path and OpenCL self-tests, and by SDFScene.h for the
+//     SDFLocalField evaluator.
+//
+// Only the formulas live here. Host-side glue (object transform wrappers,
+// smooth-union scene loops, kernels) stays in OpenCLBackend.cpp / xfawa_winrt.cpp.
+//
+// SDF_FN is a portability macro: empty in OpenCL, static __forceinline in C++.
+
+#ifndef XRAPHICS_SD_PRIMITIVES_CL
+#define XRAPHICS_SD_PRIMITIVES_CL
+
+#ifdef __OPENCL_VERSION__
+#define SDF_FN
+#else
+#define SDF_FN static __forceinline
+#endif
+
+// Sphere: distance to origin minus radius r
+SDF_FN float sdSphereP(float px, float py, float pz, float r) {
+    return sqrt(px*px + py*py + pz*pz) - r;
+}
+
+// Capsule: segment a-b radius r
+SDF_FN float sdCapsuleP(float px, float py, float pz,
+                        float ax, float ay, float az,
+                        float bx, float by, float bz,
+                        float r) {
+    float abx = bx - ax, aby = by - ay, abz = bz - az;
+    float apx = px - ax, apy = py - ay, apz = pz - az;
+    float t = (apx*abx + apy*aby + apz*abz) / (abx*abx + aby*aby + abz*abz);
+    t = fmax(0.0f, fmin(1.0f, t));
+    float cx = ax + abx*t, cy = ay + aby*t, cz = az + abz*t;
+    float dx = px - cx, dy = py - cy, dz = pz - cz;
+    return sqrt(dx*dx + dy*dy + dz*dz) - r;
+}
+
+// Box: centered at origin, half-extents (bx, by, bz)
+SDF_FN float sdBoxP(float px, float py, float pz, float bx, float by, float bz) {
+    float qx = fabs(px) - bx, qy = fabs(py) - by, qz = fabs(pz) - bz;
+    float mx = fmax(qx, 0.0f), my = fmax(qy, 0.0f), mz = fmax(qz, 0.0f);
+    float outsideDist = sqrt(mx*mx + my*my + mz*mz);
+    float insideDist = fmin(fmax(qx, fmax(qy, qz)), 0.0f);
+    return outsideDist + insideDist;
+}
+
+// Plane: y = 0 plane (infinite), normal pointing +Y
+SDF_FN float sdPlaneP(float py) {
+    return py;
+}
+
+// Vertical cylinder along Y axis, half-height h, radius r
+// Exact SDF: positive outside, negative inside (depth = min distance to surface)
+SDF_FN float sdCylinderP(float px, float py, float pz, float r, float h) {
+    float d = sqrt(px*px + pz*pz) - r;
+    float cap = fabs(py) - h;
+    float outside = fmax(d, cap);
+    float inside = fmin(d, cap);
+    return (outside < 0.0f) ? inside : outside;
+}
+
+// Cone SDF: base at y=0 with radius r, apex at y=h (finite, capped cone)
+// Exact SDF for the 2D triangle cross-section revolved around Y axis
+SDF_FN float sdConeP(float px, float py, float pz, float r, float h) {
+    float qx = sqrt(px*px + pz*pz);
+    float qy = py;
+    float inv_norm = 1.0f / sqrt(h*h + r*r);
+    float d_slant = (h*qx + r*qy - r*h) * inv_norm;
+    float d_base = -qy;
+    float d_apex = qy - h;
+    return fmax(d_slant, fmax(d_base, d_apex));
+}
+
+// Torus: around Y axis, major radius R, minor radius r
+SDF_FN float sdTorusP(float px, float py, float pz, float R, float r) {
+    float qx = sqrt(px*px + pz*pz) - R;
+    return sqrt(qx*qx + py*py) - r;
+}
+
+// Smooth union. Overlap-aware: the fillet (-k*h*(1-h)) is only valid inside
+// the genuine overlap lens where BOTH surfaces are negative (d1<0 && d2<0).
+// At a flush (gap=0) coplanar contact one side is negative and the other
+// positive, so blending there pulls the field below zero and draws a visible
+// seam; fall back to the hard union for that case so shapes can sit perfectly
+// flush and seamless.
+SDF_FN float opSmoothUnion(float d1, float d2, float k) {
+    if (d1 < 0.0f && d2 < 0.0f) {
+        float h = fmax(0.0f, fmin(1.0f, 0.5f + 0.5f * (d2 - d1) / k));
+        return d1 * h + d2 * (1.0f - h) - k * h * (1.0f - h);
+    }
+    return fmin(d1, d2);
+}
+
+// Generic primitive SDF dispatcher: sceneType 2-9
+// 2=box, 3=sphere, 4=plane, 5=cylinder, 6=capsule, 7=cone, 8=torus, 9=mesh(box)
+SDF_FN float sdPrimitiveScene(int sceneType, float px, float py, float pz) {
+    switch (sceneType) {
+        case 2: // box (unit cube, half-extents 0.6)
+            return sdBoxP(px, py, pz, 0.6f, 0.6f, 0.6f);
+        case 3: // sphere (radius 0.8)
+            return sdSphereP(px, py, pz, 0.8f);
+        case 4: {
+            // Plane: finite slab tilted ~30 deg around X axis to show top
+            // surface (infinite plane at y=0 would be invisible since camera
+            // is at y=0; a tilted finite slab shows perspective).
+            const float tilt = 0.55f;
+            const float c = cos(tilt), s = sin(tilt);
+            float ty = py * c - pz * s;
+            float tz = py * s + pz * c;
+            return sdBoxP(px, ty, tz, 1.4f, 0.04f, 1.4f);
+        }
+        case 5: // cylinder (radius 0.5, height 0.7)
+            return sdCylinderP(px, py, pz, 0.5f, 0.7f);
+        case 6: // capsule (along Y, from -0.6 to 0.6, radius 0.35)
+            return sdCapsuleP(px, py, pz, 0.0f, -0.6f, 0.0f, 0.0f, 0.6f, 0.0f, 0.35f);
+        case 7: // cone (radius 0.7, height 1.0), shifted down by 0.5 to center
+            return sdConeP(px, py + 0.5f, pz, 0.7f, 1.0f);
+        case 8: // torus (major 0.6, minor 0.25)
+            return sdTorusP(px, py, pz, 0.6f, 0.25f);
+        case 9: // mesh (render as box for now, future: load .obj)
+            return sdBoxP(px, py, pz, 0.5f, 0.5f, 0.5f);
+        default:
+            return sdSphereP(px, py, pz, 0.8f);
+    }
+}
+
+#endif // XRAPHICS_SD_PRIMITIVES_CL
+)SDFPRIM";
+
+--- xfawa_winrt.cpp:1990-2054 (scalar Vec3 wrappers around the shared formulas) ---
+static const int SDF_MAX_ITER = 40;
+static const float SDF_EPSILON = 0.003f;
+static const float SHADOW_EPS = 0.01f;
+static const float SHADOW_MAX = 3.0f;
+static const float SHADOW_K = 8.0f;
+
+#define fmax fmaxf
+#define fmin fminf
+#define fabs fabsf
+#define sqrt sqrtf
+#define cos cosf
+#define sin sinf
+#include "xraphics/renderer/opencl/kernels/sd_primitives.cl"
+#undef fmax
+#undef fmin
+#undef fabs
+#undef sqrt
+#undef cos
+#undef sin
+
+__forceinline static float sdSphere(Vec3 p, float r) { return sdSphereP(p.x, p.y, p.z, r); }
+
+__forceinline static float sdCapsule(Vec3 p, Vec3 a, Vec3 b, float r) {
+    return sdCapsuleP(p.x, p.y, p.z, a.x, a.y, a.z, b.x, b.y, b.z, r);
+}
+
+// Box SDF: centered at origin with half-extents (bx, by, bz)
+__forceinline static float sdBox(Vec3 p, Vec3 b) {
+    return sdBoxP(p.x, p.y, p.z, b.x, b.y, b.z);
+}
+
+// Plane SDF: y = 0 plane (infinite), normal pointing +Y
+static float sdPlane(Vec3 p) {
+    return sdPlaneP(p.y);
+}
+
+// Vertical cylinder along Y axis, half-height h, radius r
+static float sdCylinder(Vec3 p, float r, float h) {
+    return sdCylinderP(p.x, p.y, p.z, r, h);
+}
+
+// Cone SDF: base at y=0 with radius r, apex at y=h (finite, capped cone)
+static float sdCone(Vec3 p, float r, float h) {
+    return sdConeP(p.x, p.y, p.z, r, h);
+}
+
+// Torus SDF: around Y axis, major radius R, minor radius r
+static float sdTorus(Vec3 p, float R, float r) {
+    return sdTorusP(p.x, p.y, p.z, R, r);
+}
+
+__forceinline static float sdPrimitive(int sceneType, Vec3 p) {
+    return sdPrimitiveScene(sceneType, p.x, p.y, p.z);
+}
+
+================================================================================
+3. SCENE DATA STRUCTURES  (src/runtime/xraphics/scene/SDFScene.h, full)
+   Bounds / SDFPrimitive / SpatialHashGrid / SDFLocalField / ChunkRange /
+   Mesh / ISurfaceExtractor / SDFModel / Scene
+================================================================================
+#pragma once
+// SDFScene.h - Xraphics P2 scene data structures.
+//
+// Persistent SDF model, spatial index, mesh, and scene containers. Pure data
+// plus small helpers: no runtime globals, no backend dependency, so this header
+// can be unit-tested and reused by the CPU/OpenCL extractors (P3/P4) and by the
+// next-generation main path (P6). See docs/design/NEXT_GEN_ARCHITECTURE.md §4.
+//
+// The SDF primitive formulas themselves are NOT duplicated here: they come from
+// the single shared source renderer/opencl/kernels/sd_primitives.cl (embedded on
+// the OpenCL side via SDFPrimitivesSource.h, included as C++ here).
+
+#include "../math/Vec3.h"
+#include <cstdint>
+#include <cstddef>
+#include <cmath>
+#include <vector>
+#include <unordered_map>
+
+// ---- Axis-aligned bounding box ----
+struct Bounds {
+    Vec3 min, max;
+
+    Bounds() : min{1e30f, 1e30f, 1e30f}, max{-1e30f, -1e30f, -1e30f} {}
+
+    bool IsValid() const { return min.x <= max.x && min.y <= max.y && min.z <= max.z; }
+
+    void Reset() { *this = Bounds(); }
+
+    void Include(Vec3 p) {
+        if (p.x < min.x) min.x = p.x; if (p.y < min.y) min.y = p.y; if (p.z < min.z) min.z = p.z;
+        if (p.x > max.x) max.x = p.x; if (p.y > max.y) max.y = p.y; if (p.z > max.z) max.z = p.z;
+    }
+
+    void IncludeSphere(Vec3 c, float r) {
+        Include({c.x - r, c.y - r, c.z - r});
+        Include({c.x + r, c.y + r, c.z + r});
+    }
+
+    Vec3 Center() const { return {(min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f, (min.z + max.z) * 0.5f}; }
+
+    Vec3 Extent() const { return {max.x - min.x, max.y - min.y, max.z - min.z}; }
+
+    bool Intersects(const Bounds& o) const {
+        return min.x <= o.max.x && max.x >= o.min.x &&
+               min.y <= o.max.y && max.y >= o.min.y &&
+               min.z <= o.max.z && max.z >= o.min.z;
+    }
+};
+
+// ---- SDF primitive (language-side x3d object - here) ----
+// sceneType 2..9 reuses the existing mapping (9 = mesh placeholder = box).
+struct SDFPrimitive {
+    int      sceneType = 2;
+    Vec3     position{0.0f, 0.0f, 0.0f};
+    Vec3     size{1.0f, 1.0f, 1.0f};
+    uint32_t color = 0xFFFFFFFF;
+    float    rotation = 0.0f;              // degrees around Y
+    float    boundRadius = 1.0f;           // precomputed
+    // Precomputed per-object constants (mirrors UploadObjects / sdSceneMulti build)
+    float    cosRot = 1.0f, sinRot = 0.0f;
+    float    invSx = 1.0f, invSy = 1.0f, invSz = 1.0f;
+    float    scaleMin = 1.0f;
+
+    // Recompute boundRadius + transform constants from the raw params.
+    void Prepare() {
+        boundRadius = fmaxf(size.x, fmaxf(size.y, size.z)) * 1.2f;
+        float rotRad = rotation * 3.14159265f / 180.0f;
+        cosRot = cosf(rotRad);
+        sinRot = sinf(rotRad);
+        invSx = 1.0f / fmaxf(size.x, 0.001f);
+        invSy = 1.0f / fmaxf(size.y, 0.001f);
+        invSz = 1.0f / fmaxf(size.z, 0.001f);
+        scaleMin = fminf(size.x, fminf(size.y, size.z));
+    }
+
+    bool SameParams(const SDFPrimitive& o) const {
+        return sceneType == o.sceneType &&
+               position.x == o.position.x && position.y == o.position.y && position.z == o.position.z &&
+               size.x == o.size.x && size.y == o.size.y && size.z == o.size.z &&
+               color == o.color && rotation == o.rotation;
+    }
+};
+
+// ---- Spatial acceleration: uniform grid over primitive AABBs ----
+struct SpatialHashGrid {
+    float cellSize = 1.0f;
+    std::unordered_map<int64_t, std::vector<uint32_t>> cells;  // cell key - primitive indices
+
+    static int64_t CellKey(int cx, int cy, int cz) {
+        return ((int64_t)(uint32_t)cx << 42) ^ ((int64_t)(uint32_t)cy << 21) ^ (int64_t)(uint32_t)cz;
+    }
+
+    void Clear() { cells.clear(); }
+
+    // Insert primIndex into every cell overlapping its AABB.
+    void Insert(const Bounds& aabb, uint32_t primIndex) {
+        if (!aabb.IsValid()) return;
+        int minCx = (int)floorf(aabb.min.x / cellSize), maxCx = (int)floorf(aabb.max.x / cellSize);
+        int minCy = (int)floorf(aabb.min.y / cellSize), maxCy = (int)floorf(aabb.max.y / cellSize);
+        int minCz = (int)floorf(aabb.min.z / cellSize), maxCz = (int)floorf(aabb.max.z / cellSize);
+        if (maxCx - minCx > 64 || maxCy - minCy > 64 || maxCz - minCz > 64) return;  // degenerate guard
+        for (int cx = minCx; cx <= maxCx; cx++)
+            for (int cy = minCy; cy <= maxCy; cy++)
+                for (int cz = minCz; cz <= maxCz; cz++)
+                    cells[CellKey(cx, cy, cz)].push_back(primIndex);
+    }
+
+    // Appends indices of primitives overlapping the given cell to out.
+    void QueryCell(int cx, int cy, int cz, std::vector<uint32_t>& out) const {
+        auto it = cells.find(CellKey(cx, cy, cz));
+        if (it != cells.end()) out.insert(out.end(), it->second.begin(), it->second.end());
+    }
+};
+
+// ---- Local SDF field (per-chunk evaluator used by the extractors) ----
+#define fmax fmaxf
+#define fmin fminf
+#define fabs fabsf
+#define sqrt sqrtf
+#define cos cosf
+#define sin sinf
+#include "../renderer/opencl/kernels/sd_primitives.cl"
+#undef fmax
+#undef fmin
+#undef fabs
+#undef sqrt
+#undef cos
+#undef sin
+
+struct SDFLocalField {
+    const SDFPrimitive* prims = nullptr;   // only primitives overlapping the chunk
+    int count = 0;
+    Bounds worldBounds;
+
+    // Aggregated signed distance, identical to sdSceneMulti/sdSceneMultiImpl.
+    float Eval(Vec3 p) const {
+        if (count == 0) return 1000.0f;
+        float d = 1000.0f;
+        for (int i = 0; i < count; i++) {
+            const SDFPrimitive& o = prims[i];
+            float dx = p.x - o.position.x, dy = p.y - o.position.y, dz = p.z - o.position.z;
+            float distSq = dx*dx + dy*dy + dz*dz;
+            float br = o.boundRadius + d;
+            if (distSq > br * br) continue;
+            float opx = dx, opy = dy, opz = dz;
+            if (o.cosRot != 1.0f) {
+                float rx = opx * o.cosRot - opz * o.sinRot;
+                float rz = opx * o.sinRot + opz * o.cosRot;
+                opx = rx; opz = rz;
+            }
+            float dObj = sdPrimitiveScene(o.sceneType, opx * o.invSx, opy * o.invSy, opz * o.invSz) * o.scaleMin;
+            d = opSmoothUnion(d, dObj, 0.15f);
+        }
+        return d;
+    }
+
+    // Normalized gradient via central differences (DC normal source).
+    Vec3 Gradient(Vec3 p) const {
+        const float h = 0.01f;
+        float dx = (Eval({p.x + h, p.y, p.z}) - Eval({p.x - h, p.y, p.z})) / (2.0f * h);
+        float dy = (Eval({p.x, p.y + h, p.z}) - Eval({p.x, p.y - h, p.z})) / (2.0f * h);
+        float dz = (Eval({p.x, p.y, p.z + h}) - Eval({p.x, p.y, p.z - h})) / (2.0f * h);
+        return vec3_norm({dx, dy, dz});
+    }
+};
+
+// ---- Surface extraction ----
+enum class ExtractAlgo {
+    DualContouring,   // primary (keeps sharp edges)
+    SurfaceNets,      // fallback (smooth / low-quality LOD)
+};
+
+struct ChunkRange {
+    int minX = 0, minY = 0, minZ = 0;   // inclusive cell start
+    int sizeX = 16, sizeY = 16, sizeZ = 16;  // cell counts per axis
+    Vec3 origin{0.0f, 0.0f, 0.0f};      // world origin of chunk grid
+    float cellSize = 0.25f;
+
+    Bounds ToWorldBounds() const {
+        Bounds b;
+        b.min = {origin.x + minX * cellSize, origin.y + minY * cellSize, origin.z + minZ * cellSize};
+        b.max = {origin.x + (minX + sizeX) * cellSize, origin.y + (minY + sizeY) * cellSize, origin.z + (minZ + sizeZ) * cellSize};
+        return b;
+    }
+
+    static uint64_t ChunkId(int cx, int cy, int cz) {
+        return ((uint64_t)(uint32_t)cx << 42) ^ ((uint64_t)(uint32_t)cy << 21) ^ (uint64_t)(uint32_t)cz;
+    }
+};
+
+// ---- Mesh ----
+struct MeshVertex {
+    float px, py, pz;
+    float nx, ny, nz;
+    uint32_t color;
+};
+
+struct Mesh {
+    std::vector<MeshVertex> vertices;
+    std::vector<uint32_t> indices;
+    Bounds bounds;
+    int chunkX = 0, chunkY = 0, chunkZ = 0;  // owning chunk
+    uint64_t version = 0;                    // rebuild version
+    uint64_t cookie = 0;                     // P6: GPU buffer cache identity
+    ExtractAlgo algo = ExtractAlgo::DualContouring;
+
+    void Clear() { vertices.clear(); indices.clear(); bounds.Reset(); }
+    bool IsEmpty() const { return vertices.empty() || indices.empty(); }
+};
+
+class ISurfaceExtractor {
+public:
+    virtual ~ISurfaceExtractor() = default;
+    // field: chunk-local evaluator (only primitives overlapping the chunk)
+    // out:   extracted mesh (vertices / indices / bounds / version)
+    virtual bool Extract(const SDFLocalField& field, const ChunkRange& range, Mesh& out) = 0;
+};
+
+// ---- Persistent SDF model ----
+struct SDFModel {
+    std::vector<SDFPrimitive> primitives;
+    uint64_t version = 0;          // bumped on any actual change
+    SpatialHashGrid grid;
+    Bounds worldBounds;
+
+    // Slot-based update matching the per-frame declaration semantics:
+    // same slot - same logical object, updated in place. Returns true (and
+    // bumps version) only when a parameter actually changed or a slot was added.
+    bool Put(size_t slot, const SDFPrimitive& prim) {
+        if (slot < primitives.size()) {
+            if (primitives[slot].SameParams(prim)) return false;
+            primitives[slot] = prim;
+        } else {
+            primitives.push_back(prim);
+        }
+        version++;
+        return true;
+    }
+
+    // Truncate to count (used when a frame declares fewer objects than before).
+    void Resize(size_t count) {
+        if (count >= primitives.size()) return;
+        primitives.resize(count);
+        version++;
+    }
+
+    void Clear() {
+        if (primitives.empty()) return;
+        primitives.clear();
+        version++;
+    }
+
+    // Recompute per-primitive constants + spatial index + world bounds.
+    // O(N); call only when version changed.
+    void RebuildAcceleration() {
+        worldBounds.Reset();
+        grid.Clear();
+        grid.cellSize = 1.0f;
+        for (size_t i = 0; i < primitives.size(); i++) {
+            SDFPrimitive& pr = primitives[i];
+            pr.Prepare();
+            Bounds aabb;
+            aabb.IncludeSphere(pr.position, pr.boundRadius);
+            worldBounds.IncludeSphere(pr.position, pr.boundRadius);
+            grid.Insert(aabb, (uint32_t)i);
+        }
+    }
+
+    SDFLocalField MakeField() const {
+        SDFLocalField f;
+        f.prims = primitives.data();
+        f.count = (int)primitives.size();
+        f.worldBounds = worldBounds;
+        return f;
+    }
+};
+
+// ---- Scene (persistent model + chunk mesh cache + dirty tracking) ----
+struct Scene {
+    SDFModel model;
+    std::unordered_map<uint64_t, Mesh> chunkMeshes;  // key = packed 3D chunk id
+    std::vector<uint64_t> dirtyChunks;               // awaiting rebuild / re-upload
+    uint64_t extractionVersion = 0;                  // last model.version consumed by extraction
+
+    void MarkChunkDirty(uint64_t chunkId) {
+        for (uint64_t id : dirtyChunks) {
+            if (id == chunkId) return;
+        }
+        dirtyChunks.push_back(chunkId);
+    }
+};
+
+================================================================================
+4. SURFACE EXTRACTION (DUAL CONTOURING / SURFACE NETS)
+   src/runtime/xraphics/surface/SurfaceExtractor.h (full, header-only)
+================================================================================
+#pragma once
+// SurfaceExtractor.h - CPU Dual Contouring + Surface Nets surface extraction (P3).
+//
+// Header-only (no .cpp / no CMake change, per DEVELOPMENT_CONSTRAINTS §3.2):
+// every method is inline, so the whole extractor is available wherever this
+// header is included. Consumes the shared SDF field via SDFLocalField
+// (SDFScene.h) and emits a Mesh.
+//
+// Algorithm (docs/design/NEXT_GEN_ARCHITECTURE.md §3):
+//   - Sample signed distances at every cell corner.
+//   - For each sign-changing cell edge: intersection point + analytic-gradient
+//     normal (Hermite data).
+//   - Per cell with crossings: one vertex. DualContouring = QEF least squares
+//     (3x3 normal equations, degenerate - intersection centroid); SurfaceNets
+//     = intersection centroid. Vertex normal = SDF gradient at the vertex.
+//   - Topology: one quad per crossed interior grid edge, connecting the four
+//     cell vertices of the four cells around that edge (standard MC-lookup
+//     dual topology); each quad triangulated. Chunk-boundary edges are skipped
+//     (seams are the caller's chunk-margin concern).
+//
+// Chunk margin / interior culling (design §3.2) is the caller's concern (Scene
+// level, P6); this extractor works on the exact ChunkRange it is given.
+
+#include "../scene/SDFScene.h"
+#include <vector>
+#include <array>
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+namespace xraphics_surface {
+
+namespace detail {
+
+struct HermitePoint {
+    float px, py, pz;
+    float nx, ny, nz;
+};
+
+// Dense corner field for a chunk.
+struct Field {
+    const SDFLocalField* f = nullptr;
+    int nx = 0, ny = 0, nz = 0;      // corner counts (size+1 per axis)
+    std::vector<float> cx, cy, cz;   // corner world coords per axis
+    std::vector<float> d;            // signed distances per corner
+    std::vector<uint8_t> inside;     // d < 0 per corner
+
+    float cornerDist(int i, int j, int k) const { return d[((size_t)i * ny + j) * nz + k]; }
+    bool cornerInside(int i, int j, int k) const { return inside[((size_t)i * ny + j) * nz + k] != 0; }
+};
+
+static inline Field buildField(const SDFLocalField& field, const ChunkRange& r) {
+    Field g;
+    g.f = &field;
+    g.nx = r.sizeX + 1;
+    g.ny = r.sizeY + 1;
+    g.nz = r.sizeZ + 1;
+    g.cx.resize(g.nx);
+    g.cy.resize(g.ny);
+    g.cz.resize(g.nz);
+    for (int i = 0; i < g.nx; i++) g.cx[i] = r.origin.x + (r.minX + i) * r.cellSize;
+    for (int j = 0; j < g.ny; j++) g.cy[j] = r.origin.y + (r.minY + j) * r.cellSize;
+    for (int k = 0; k < g.nz; k++) g.cz[k] = r.origin.z + (r.minZ + k) * r.cellSize;
+    g.d.resize((size_t)g.nx * g.ny * g.nz);
+    g.inside.resize((size_t)g.nx * g.ny * g.nz);
+    for (int i = 0; i < g.nx; i++)
+        for (int j = 0; j < g.ny; j++)
+            for (int k = 0; k < g.nz; k++) {
+                size_t idx = ((size_t)i * g.ny + j) * g.nz + k;
+                g.d[idx] = field.Eval({g.cx[i], g.cy[j], g.cz[k]});
+                g.inside[idx] = g.d[idx] < 0.0f ? 1 : 0;
+            }
+    return g;
+}
+
+// Edge intersection between two corners; returns false if no sign change.
+static inline bool edgeIntersect(const Field& g, int ia, int ja, int ka,
+                                 int ib, int jb, int kb, HermitePoint& out) {
+    if (g.cornerInside(ia, ja, ka) == g.cornerInside(ib, jb, kb)) return false;
+    float da = g.cornerDist(ia, ja, ka);
+    float db = g.cornerDist(ib, jb, kb);
+    float t = (da != db) ? (da / (da - db)) : 0.5f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    out.px = g.cx[ia] + t * (g.cx[ib] - g.cx[ia]);
+    out.py = g.cy[ja] + t * (g.cy[jb] - g.cy[ja]);
+    out.pz = g.cz[ka] + t * (g.cz[kb] - g.cz[ka]);
+    Vec3 n = g.f->Gradient({out.px, out.py, out.pz});
+    out.nx = n.x; out.ny = n.y; out.nz = n.z;
+    return true;
+}
+
+// Solve 3x3 A x = b with partial pivoting. Returns false if singular.
+static inline bool solve3x3(float a00, float a01, float a02, float b0,
+                            float a10, float a11, float a12, float b1,
+                            float a20, float a21, float a22, float b2,
+                            float& x, float& y, float& z) {
+    float m[3][4] = {
+        {a00, a01, a02, b0},
+        {a10, a11, a12, b1},
+        {a20, a21, a22, b2},
+    };
+    for (int c = 0; c < 3; c++) {
+        int piv = c;
+        float best = fabsf(m[c][c]);
+        for (int r = c + 1; r < 3; r++) {
+            float v = fabsf(m[r][c]);
+            if (v > best) { best = v; piv = r; }
+        }
+        if (best < 1e-12f) return false;
+        if (piv != c) std::swap(m[c], m[piv]);
+        float dv = m[c][c];
+        for (int j = c; j < 4; j++) m[c][j] /= dv;
+        for (int r = 0; r < 3; r++) {
+            if (r == c) continue;
+            float f = m[r][c];
+            if (f == 0.0f) continue;
+            for (int j = c; j < 4; j++) m[r][j] -= f * m[c][j];
+        }
+    }
+    x = m[0][3]; y = m[1][3]; z = m[2][3];
+    return true;
+}
+
+// Per-cell vertex from crossing Hermite data. On QEF failure falls back to centroid.
+static inline void cellVertex(const HermitePoint* hp, int count, ExtractAlgo algo,
+                              float& vx, float& vy, float& vz) {
+    if (count == 0) { vx = 0; vy = 0; vz = 0; return; }
+    if (algo == ExtractAlgo::DualContouring) {
+        float a00 = 0, a01 = 0, a02 = 0, a11 = 0, a12 = 0, a22 = 0;
+        float b0 = 0, b1 = 0, b2 = 0;
+        for (int q = 0; q < count; q++) {
+            float n0 = hp[q].nx, n1 = hp[q].ny, n2 = hp[q].nz;
+            float p0 = hp[q].px, p1 = hp[q].py, p2 = hp[q].pz;
+            float np = n0 * p0 + n1 * p1 + n2 * p2;
+            a00 += n0 * n0; a01 += n0 * n1; a02 += n0 * n2;
+            a11 += n1 * n1; a12 += n1 * n2;
+            a22 += n2 * n2;
+            b0 += n0 * np; b1 += n1 * np; b2 += n2 * np;
+        }
+        if (!solve3x3(a00, a01, a02, b0, a01, a11, a12, b1, a02, a12, a22, b2, vx, vy, vz)) {
+            float sx = 0, sy = 0, sz = 0;
+            for (int q = 0; q < count; q++) { sx += hp[q].px; sy += hp[q].py; sz += hp[q].pz; }
+            vx = sx / count; vy = sy / count; vz = sz / count;
+        }
+    } else {
+        float sx = 0, sy = 0, sz = 0;
+        for (int q = 0; q < count; q++) { sx += hp[q].px; sy += hp[q].py; sz += hp[q].pz; }
+        vx = sx / count; vy = sy / count; vz = sz / count;
+    }
+}
+
+} // namespace detail
+
+// ---- Raw (slot-indexed) extraction for CPU/OpenCL comparison (P4) ----
+// Cell slots: cid = (i*sy + j)*sz + k for cell (i,j,k). Raw vertices are NOT
+// compacted or deduped: slot arrays hold one entry per cell and present[]
+// marks the crossing cells. The OpenCL kernels produce exactly this layout, so
+// CPU and GPU raw results can be compared 1:1 (see test_dc_gpu.cpp).
+
+struct RawExtract {
+    int sx = 0, sy = 0, sz = 0;
+    int minX = 0, minY = 0, minZ = 0;
+    float cellSize = 0.25f;
+    std::vector<float> cornerD;     // (sx+1)(sy+1)(sz+1), row-major i,j,k
+    std::vector<uint8_t> cornerIn;  // cornerD < 0
+    std::vector<uint8_t> present;   // sx*sy*sz: 1 = crossing cell
+    std::vector<float> vpos;        // 3*sx*sy*sz (valid where present)
+    std::vector<float> vnorm;       // 3*sx*sy*sz
+    std::vector<uint8_t> crossed;   // rawEdgeCount: 1 = crossed interior edge
+    std::vector<uint32_t> indices;  // triangles referencing cell slots
+};
+
+inline int rawCellCount(int sx, int sy, int sz) { return sx * sy * sz; }
+
+inline int rawEdgeCount(int sx, int sy, int sz) {
+    return sx * (sy - 1) * (sz - 1) + (sx - 1) * sy * (sz - 1) + (sx - 1) * (sy - 1) * sz;
+}
+
+// Edge enumeration (must match the OpenCL dc_edge_quad decode and extract()'s
+// topology loops exactly): x-edges first, then y-edges, then z-edges, each in
+// row-major (i,j,k). r.i/r.j/r.k is the edge's starting corner and fa is the
+// axis the edge spans.
+struct RawEdge { int fa, i, j, k; };
+
+inline bool decodeRawEdge(int e, int sx, int sy, int sz, RawEdge& r) {
+    int ex = sx * (sy - 1) * (sz - 1);
+    int ey = (sx - 1) * sy * (sz - 1);
+    int ez = (sx - 1) * (sy - 1) * sz;
+    if (e < 0 || e >= ex + ey + ez) return false;
+    int li, x, y, z;
+    if (e < ex)            { r.fa = 0; li = e; x = sx; y = sy - 1; z = sz - 1; }
+    else if (e < ex + ey)  { r.fa = 1; li = e - ex; x = sx - 1; y = sy; z = sz - 1; }
+    else                   { r.fa = 2; li = e - ex - ey; x = sx - 1; y = sy - 1; z = sz; }
+    int k = li % z;
+    int t = li / z;
+    int j = t % y;
+    int i = t / y;
+    if (r.fa == 0)      { r.i = i;     r.j = j + 1; r.k = k + 1; }
+    else if (r.fa == 1) { r.i = i + 1; r.j = j;     r.k = k + 1; }
+    else                { r.i = i + 1; r.j = j + 1; r.k = k; }
+    return true;
+}
+
+inline int rawCellSlot(int i, int j, int k, int sy, int sz) {
+    return (i * sy + j) * sz + k;
+}
+
+// The four cell slots around edge (fa, i, j, k) in cyclic order - identical
+// mapping to quadAroundEdge.
+inline void rawEdgeQuadCells(int fa, int i, int j, int k, int sy, int sz, int c[4]) {
+    int a[4][3];
+    if (fa == 0) {
+        a[0][0] = i;     a[0][1] = j - 1; a[0][2] = k - 1;
+        a[1][0] = i;     a[1][1] = j - 1; a[1][2] = k;
+        a[2][0] = i;     a[2][1] = j;     a[2][2] = k;
+        a[3][0] = i;     a[3][1] = j;     a[3][2] = k - 1;
+    } else if (fa == 1) {
+        a[0][0] = i - 1; a[0][1] = j;     a[0][2] = k - 1;
+        a[1][0] = i - 1; a[1][1] = j;     a[1][2] = k;
+        a[2][0] = i;     a[2][1] = j;     a[2][2] = k;
+        a[3][0] = i;     a[3][1] = j;     a[3][2] = k - 1;
+    } else {
+        a[0][0] = i - 1; a[0][1] = j - 1; a[0][2] = k;
+        a[1][0] = i - 1; a[1][1] = j;     a[1][2] = k;
+        a[2][0] = i;     a[2][1] = j;     a[2][2] = k;
+        a[3][0] = i;     a[3][1] = j - 1; a[3][2] = k;
+    }
+    for (int q = 0; q < 4; q++) c[q] = rawCellSlot(a[q][0], a[q][1], a[q][2], sy, sz);
+}
+
+// Rebuild the triangle index list (cell-slot references) from crossed-edge
+// flags. Shared by the CPU raw path and the GPU test host so both derive the
+// exact same topology from the same crossed[] bits.
+inline void buildRawIndices(const std::vector<uint8_t>& crossed, int sx, int sy, int sz,
+                            std::vector<uint32_t>& out) {
+    out.clear();
+    int E = rawEdgeCount(sx, sy, sz);
+    for (int e = 0; e < E; e++) {
+        if (!crossed[e]) continue;
+        RawEdge r;
+        decodeRawEdge(e, sx, sy, sz, r);
+        int c[4];
+        rawEdgeQuadCells(r.fa, r.i, r.j, r.k, sy, sz, c);
+        out.push_back((uint32_t)c[0]);
+        out.push_back((uint32_t)c[1]);
+        out.push_back((uint32_t)c[2]);
+        out.push_back((uint32_t)c[0]);
+        out.push_back((uint32_t)c[2]);
+        out.push_back((uint32_t)c[3]);
+    }
+}
+
+// ---- Concrete extractors ----
+
+class DualContouringExtractor final : public ISurfaceExtractor {
+public:
+    bool Extract(const SDFLocalField& field, const ChunkRange& range, Mesh& out) override {
+        return extract(field, range, out, ExtractAlgo::DualContouring);
+    }
+
+    static bool extract(const SDFLocalField& field, const ChunkRange& range, Mesh& out,
+                        ExtractAlgo algo) {
+        out.Clear();
+        out.algo = algo;
+        out.chunkX = range.minX; out.chunkY = range.minY; out.chunkZ = range.minZ;
+        out.version = 1;
+
+        detail::Field g = detail::buildField(field, range);
+        const int sx = range.sizeX, sy = range.sizeY, sz = range.sizeZ;
+
+        // ---- per-cell vertices ----
+        std::vector<int32_t> cellVert((size_t)sx * sy * sz, -1);
+        for (int i = 0; i < sx; i++) {
+            for (int j = 0; j < sy; j++) {
+                for (int k = 0; k < sz; k++) {
+                    float vx, vy, vz;
+                    Vec3 vn;
+                    if (!cellVertexCompute(g, i, j, k, algo, vx, vy, vz, vn)) continue;
+                    size_t cellIdx = ((size_t)i * sy + j) * sz + k;
+                    cellVert[cellIdx] = (int32_t)out.vertices.size();
+                    out.vertices.push_back({vx, vy, vz, vn.x, vn.y, vn.z, 0xFFFFFFFFu});
+                    out.bounds.Include({vx, vy, vz});
+                }
+            }
+        }
+
+        // ---- topology: one quad per crossed interior grid edge ----
+        // The four cells around a crossed edge form the dual quad. Interior
+        // edges only: chunk-boundary quads would hang off the mesh (the
+        // caller adds a margin when chunk seams matter, see §3.2).
+        for (int i = 0; i < sx; i++)
+            for (int j = 1; j < sy; j++)
+                for (int k = 1; k < sz; k++) {
+                    detail::HermitePoint hit;
+                    if (detail::edgeIntersect(g, i, j, k, i + 1, j, k, hit))
+                        quadAroundEdge(cellVert, i, j, k, sx, sy, sz, 0, out);
+                }
+        for (int i = 1; i < sx; i++)
+            for (int j = 0; j < sy; j++)
+                for (int k = 1; k < sz; k++) {
+                    detail::HermitePoint hit;
+                    if (detail::edgeIntersect(g, i, j, k, i, j + 1, k, hit))
+                        quadAroundEdge(cellVert, i, j, k, sx, sy, sz, 1, out);
+                }
+        for (int i = 1; i < sx; i++)
+            for (int j = 1; j < sy; j++)
+                for (int k = 0; k < sz; k++) {
+                    detail::HermitePoint hit;
+                    if (detail::edgeIntersect(g, i, j, k, i, j, k + 1, hit))
+                        quadAroundEdge(cellVert, i, j, k, sx, sy, sz, 2, out);
+                }
+
+        orient(out);
+        dedup(out);
+        return !out.vertices.empty();
+    }
+
+    // Raw slot-indexed extraction (no compaction, no orient, no dedup) for
+    // 1:1 comparison against the OpenCL kernels (P4). See RawExtract.
+    static bool extractRaw(const SDFLocalField& field, const ChunkRange& range,
+                           ExtractAlgo algo, RawExtract& out) {
+        out.sx = range.sizeX; out.sy = range.sizeY; out.sz = range.sizeZ;
+        out.minX = range.minX; out.minY = range.minY; out.minZ = range.minZ;
+        out.cellSize = range.cellSize;
+        detail::Field g = detail::buildField(field, range);
+        const int sx = range.sizeX, sy = range.sizeY, sz = range.sizeZ;
+        out.cornerD = g.d;
+        out.cornerIn = g.inside;
+        const int nc = rawCellCount(sx, sy, sz);
+        out.present.assign(nc, 0);
+        out.vpos.assign(nc * 3, 0.0f);
+        out.vnorm.assign(nc * 3, 0.0f);
+        for (int i = 0; i < sx; i++)
+            for (int j = 0; j < sy; j++)
+                for (int k = 0; k < sz; k++) {
+                    float vx, vy, vz;
+                    Vec3 vn;
+                    if (!cellVertexCompute(g, i, j, k, algo, vx, vy, vz, vn)) continue;
+                    size_t cid = ((size_t)i * sy + j) * sz + k;
+                    out.present[cid] = 1;
+                    out.vpos[cid * 3 + 0] = vx;
+                    out.vpos[cid * 3 + 1] = vy;
+                    out.vpos[cid * 3 + 2] = vz;
+                    out.vnorm[cid * 3 + 0] = vn.x;
+                    out.vnorm[cid * 3 + 1] = vn.y;
+                    out.vnorm[cid * 3 + 2] = vn.z;
+                }
+        const int E = rawEdgeCount(sx, sy, sz);
+        out.crossed.assign(E, 0);
+        for (int e = 0; e < E; e++) {
+            RawEdge r;
+            decodeRawEdge(e, sx, sy, sz, r);
+            int di = (r.fa == 0) ? 1 : 0;
+            int dj = (r.fa == 1) ? 1 : 0;
+            int dk = (r.fa == 2) ? 1 : 0;
+            detail::HermitePoint hit;
+            if (detail::edgeIntersect(g, r.i, r.j, r.k, r.i + di, r.j + dj, r.k + dk, hit))
+                out.crossed[e] = 1;
+        }
+        buildRawIndices(out.crossed, sx, sy, sz, out.indices);
+        return true;
+    }
+
+private:
+    // Per-cell Hermite collection + QEF/centroid vertex + gradient normal.
+    // Returns false when the cell has no crossings. Shared by the compacted
+    // path (extract) and the raw path (extractRaw) so both stay identical.
+    static bool cellVertexCompute(const detail::Field& g, int i, int j, int k,
+                                  ExtractAlgo algo, float& vx, float& vy, float& vz,
+                                  Vec3& vn) {
+        detail::HermitePoint hp[12];
+        int cnt = 0;
+        // 12 cell edges: 4 along x, 4 along y, 4 along z.
+        for (int q = 0; q < 4; q++) {
+            int dj = (q >> 1) & 1, dk = q & 1;
+            if (detail::edgeIntersect(g, i, j + dj, k + dk, i + 1, j + dj, k + dk, hp[cnt])) cnt++;
+            if (detail::edgeIntersect(g, i + dj, j, k + dk, i + dj, j + 1, k + dk, hp[cnt])) cnt++;
+            if (detail::edgeIntersect(g, i + dj, j + dk, k, i + dj, j + dk, k + 1, hp[cnt])) cnt++;
+        }
+        if (cnt == 0) return false;
+        detail::cellVertex(hp, cnt, algo, vx, vy, vz);
+        vx = std::max(g.cx[i], std::min(g.cx[i + 1], vx));
+        vy = std::max(g.cy[j], std::min(g.cy[j + 1], vy));
+        vz = std::max(g.cz[k], std::min(g.cz[k + 1], vz));
+        vn = g.f->Gradient({vx, vy, vz});  // vertex normal = analytic gradient
+        return true;
+    }
+
+    // Quad of the four cells around the grid edge starting at corner
+    // (i,j,k), spanning axis fa (0=x,1=y,2=z). If any surrounding cell is a
+    // non-crossing cell the quad is dropped (defensive: cannot happen for a
+    // valid sign-change edge, since every cell sharing the edge contains it).
+    static void quadAroundEdge(const std::vector<int32_t>& cv, int i, int j, int k,
+                               int sx, int sy, int sz, int fa, Mesh& out) {
+        int32_t c[4];
+        if (fa == 0) {  // x-edge: cells ordered in the (y,z) plane
+            c[0] = cellIdx(cv, i, j - 1, k - 1, sx, sy, sz);
+            c[1] = cellIdx(cv, i, j - 1, k, sx, sy, sz);
+            c[2] = cellIdx(cv, i, j, k, sx, sy, sz);
+            c[3] = cellIdx(cv, i, j, k - 1, sx, sy, sz);
+        } else if (fa == 1) {  // y-edge: cells ordered in the (x,z) plane
+            c[0] = cellIdx(cv, i - 1, j, k - 1, sx, sy, sz);
+            c[1] = cellIdx(cv, i - 1, j, k, sx, sy, sz);
+            c[2] = cellIdx(cv, i, j, k, sx, sy, sz);
+            c[3] = cellIdx(cv, i, j, k - 1, sx, sy, sz);
+        } else {  // z-edge: cells ordered in the (x,y) plane
+            c[0] = cellIdx(cv, i - 1, j - 1, k, sx, sy, sz);
+            c[1] = cellIdx(cv, i - 1, j, k, sx, sy, sz);
+            c[2] = cellIdx(cv, i, j, k, sx, sy, sz);
+            c[3] = cellIdx(cv, i, j - 1, k, sx, sy, sz);
+        }
+        if (c[0] < 0 || c[1] < 0 || c[2] < 0 || c[3] < 0) return;
+        out.indices.push_back((uint32_t)c[0]);
+        out.indices.push_back((uint32_t)c[1]);
+        out.indices.push_back((uint32_t)c[2]);
+        out.indices.push_back((uint32_t)c[0]);
+        out.indices.push_back((uint32_t)c[2]);
+        out.indices.push_back((uint32_t)c[3]);
+    }
+
+    static int32_t cellIdx(const std::vector<int32_t>& cv, int i, int j, int k,
+                           int sx, int sy, int sz) {
+        if (i < 0 || j < 0 || k < 0 || i >= sx || j >= sy || k >= sz) return -1;
+        return cv[((size_t)i * sy + j) * sz + k];
+    }
+
+    // Orient every triangle outward w.r.t. the average of its vertex normals.
+    static void orient(Mesh& out) {
+        for (size_t t = 0; t + 2 < out.indices.size(); t += 3) {
+            uint32_t a = out.indices[t], b = out.indices[t + 1], c = out.indices[t + 2];
+            const MeshVertex& va = out.vertices[a];
+            const MeshVertex& vb = out.vertices[b];
+            const MeshVertex& vc = out.vertices[c];
+            float e1x = vb.px - va.px, e1y = vb.py - va.py, e1z = vb.pz - va.pz;
+            float e2x = vc.px - va.px, e2y = vc.py - va.py, e2z = vc.pz - va.pz;
+            float tx = e1y * e2z - e1z * e2y;
+            float ty = e1z * e2x - e1x * e2z;
+            float tz = e1x * e2y - e1y * e2x;
+            float anx = va.nx + vb.nx + vc.nx;
+            float any = va.ny + vb.ny + vc.ny;
+            float anz = va.nz + vb.nz + vc.nz;
+            if (tx * anx + ty * any + tz * anz < 0.0f) {
+                std::swap(out.indices[t + 1], out.indices[t + 2]);
+            }
+        }
+    }
+
+    // Merge bit-identical vertices (grid edges / face points are computed
+    // multiple times across adjacent faces). Restores a watertight index
+    // topology; duplicates keep the exact same position + normal.
+    static void dedup(Mesh& out) {
+        std::map<std::array<int64_t, 3>, uint32_t> seen;
+        std::vector<uint32_t> remap(out.vertices.size());
+        std::vector<MeshVertex> vnew;
+        vnew.reserve(out.vertices.size());
+        for (size_t vi = 0; vi < out.vertices.size(); vi++) {
+            const MeshVertex& v = out.vertices[vi];
+            uint32_t bx, by, bz;
+            std::memcpy(&bx, &v.px, 4);   // bit-exact float keys
+            std::memcpy(&by, &v.py, 4);
+            std::memcpy(&bz, &v.pz, 4);
+            auto key = std::array<int64_t, 3>{ (int64_t)bx, (int64_t)by, (int64_t)bz };
+            auto it = seen.find(key);
+            if (it == seen.end()) {
+                uint32_t ni = (uint32_t)vnew.size();
+                seen[key] = ni;
+                vnew.push_back(v);
+                remap[vi] = ni;
+            } else {
+                remap[vi] = it->second;
+            }
+        }
+        for (size_t t = 0; t < out.indices.size(); t++) {
+            out.indices[t] = remap[out.indices[t]];
+        }
+        out.vertices.swap(vnew);
+    }
+};
+
+class SurfaceNetsExtractor final : public ISurfaceExtractor {
+public:
+    bool Extract(const SDFLocalField& field, const ChunkRange& range, Mesh& out) override {
+        return DualContouringExtractor::extract(field, range, out, ExtractAlgo::SurfaceNets);
+    }
+};
+
+} // namespace xraphics_surface
+
+================================================================================
+5. CHUNK WORLD GENERATION + EXTRACTION
+   src/runtime/xfawa_winrt.cpp:1755-1959
+   (meshPathBuildChunkField + meshPathExtractModel, multithreaded job pool)
+================================================================================
+// Chunk-local primitive store for the cell range [minC..maxC] (inclusive).
+// Primitives are pulled from the spatial hash grid (cells overlapping the range
+// plus a 2-cell query margin) so each chunk evaluates only nearby primitives.
+static void meshPathBuildChunkField(const SDFModel& model,
+                                    int minCx, int minCy, int minCz,
+                                    int maxCx, int maxCy, int maxCz,
+                                    std::vector<SDFPrimitive>& store,
+                                    SDFLocalField& field) {
+    std::vector<uint32_t> idxs;
+    for (int cx = minCx - 2; cx <= maxCx + 2; cx++)
+        for (int cy = minCy - 2; cy <= maxCy + 2; cy++)
+            for (int cz = minCz - 2; cz <= maxCz + 2; cz++)
+                model.grid.QueryCell(cx, cy, cz, idxs);
+    if (idxs.size() > 1) {
+        std::sort(idxs.begin(), idxs.end());
+        idxs.erase(std::unique(idxs.begin(), idxs.end()), idxs.end());
+    }
+    store.clear();
+    store.reserve(idxs.size());
+    for (uint32_t i : idxs) store.push_back(model.primitives[i]);
+    field.prims = store.data();
+    field.count = (int)store.size();
+    field.worldBounds = model.worldBounds;
+}
+
+// Chunked DC extraction of the whole scene canvas model. Run once per
+// sdfModel.version change (per-frame declarations hit the version bump only
+// when a parameter actually changed, so a static scene extracts exactly once).
+// Fills `out` (a fresh MeshPathCache per call); never touches the published
+// cache directly, so it can run on the render thread (bench/selftest) or on a
+// background extraction thread (interactive). The caller owns publication.
+static bool extractProfileEnabled() {
+    static const bool enabled = []() {
+        const char* v = getenv("XFAWA_PROFILE_EXTRACT");
+        return v && atoi(v) != 0;
+    }();
+    return enabled;
+}
+
+static void meshPathExtractModel(const SDFModel& model, MeshPathCache& out) {
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
+
+    out.chunks.clear();
+    out.chunkList.clear();
+    out.trisTotal = 0;
+
+    const float cell = 1.0f;
+    const Bounds& wb = model.worldBounds;
+    if (!wb.IsValid()) return;
+
+    int minCx = (int)floorf(wb.min.x / cell) - 1;
+    int minCy = (int)floorf(wb.min.y / cell) - 1;
+    int minCz = (int)floorf(wb.min.z / cell) - 1;
+    int maxCx = (int)ceilf(wb.max.x / cell) + 1;
+    int maxCy = (int)ceilf(wb.max.y / cell) + 1;
+    int maxCz = (int)ceilf(wb.max.z / cell) + 1;
+
+    const int CW = 16, CH = 4, CD = 16;   // chunk cells per axis
+    const int ncx = (maxCx - minCx + CW - 1) / CW;
+    const int ncy = (maxCy - minCy + CH - 1) / CH;
+    const int ncz = (maxCz - minCz + CD - 1) / CD;
+
+    // Flat, deterministically-ordered job list (chunk row-major). Each chunk is
+    // fully independent (own field, own mesh), so extraction is embarrassingly
+    // parallel; results are merged in job order afterwards.
+    struct ChunkJob {
+        int cxi, cyi, czi;
+        int cxs, cys, czs;
+        ChunkRange range;
+        uint64_t id;
+    };
+    std::vector<ChunkJob> jobs;
+    jobs.reserve((size_t)ncx * ncy * ncz);
+    for (int cxi = 0; cxi < ncx; cxi++) {
+        int cxs = minCx + cxi * CW;
+        for (int cyi = 0; cyi < ncy; cyi++) {
+            int cys = minCy + cyi * CH;
+            for (int czi = 0; czi < ncz; czi++) {
+                int czs = minCz + czi * CD;
+                ChunkJob j;
+                j.cxi = cxi; j.cyi = cyi; j.czi = czi;
+                j.cxs = cxs; j.cys = cys; j.czs = czs;
+                // Extract range = chunk + 1-cell margin so chunk-boundary quads
+                // become interior edges of the range and stay sealed.
+                j.range.minX = cxs - 1;
+                j.range.minY = cys - 1;
+                j.range.minZ = czs - 1;
+                j.range.sizeX = CW + 2;
+                j.range.sizeY = CH + 2;
+                j.range.sizeZ = CD + 2;
+                j.range.origin = {0.0f, 0.0f, 0.0f};
+                j.range.cellSize = cell;
+                j.id = ChunkRange::ChunkId(cxi, cyi, czi);
+                jobs.push_back(j);
+            }
+        }
+    }
+
+    const bool doProfile = extractProfileEnabled();
+    xraphics_surface::ExtractProfile profile;
+
+    struct JobResult {
+        Mesh mesh;
+        bool have = false;
+    };
+    std::vector<JobResult> results(jobs.size());
+    const size_t nJobs = jobs.size();
+    const size_t nWorkers =
+        std::max<size_t>(1, std::min<size_t>(std::thread::hardware_concurrency(), nJobs));
+    std::vector<xraphics_surface::ExtractProfile> threadProf(nWorkers);
+    std::atomic<size_t> next(0);
+
+    auto worker = [&](size_t tid) {
+        xraphics_surface::DualContouringExtractor ex;
+        xraphics_surface::ExtractProfile* lp = doProfile ? &threadProf[tid] : nullptr;
+        if (doProfile) xraphics_surface::g_activeProfile = lp;
+        std::vector<SDFPrimitive> primStore;
+        SDFLocalField field;
+        field.stats = doProfile ? &lp->eval : nullptr;
+        for (;;) {
+            const size_t idx = next.fetch_add(1);
+            if (idx >= nJobs) break;
+            const ChunkJob& j = jobs[idx];
+            meshPathBuildChunkField(model, j.cxs, j.cys, j.czs,
+                                    j.cxs + CW - 1, j.cys + CH - 1, j.czs + CD - 1,
+                                    primStore, field);
+            field.PrepareCull();
+            JobResult& r = results[idx];
+            if (ex.Extract(field, j.range, r.mesh)) {
+                // Conservative cull box: chunk cells + the 1-cell margin that
+                // the extracted geometry may reach into.
+                r.mesh.bounds.min = {(float)(j.cxs - 1), (float)(j.cys - 1), (float)(j.czs - 1)};
+                r.mesh.bounds.max = {(float)(j.cxs + CW + 1), (float)(j.cys + CH + 1), (float)(j.czs + CD + 1)};
+                r.have = true;
+            }
+        }
+    };
+    {
+        std::vector<std::thread> pool;
+        pool.reserve(nWorkers - 1);
+        for (size_t t = 0; t + 1 < nWorkers; t++) pool.emplace_back(worker, t);
+        worker(nWorkers - 1);
+        for (auto& th : pool) th.join();
+    }
+    xraphics_surface::g_activeProfile = nullptr;
+    if (doProfile) {
+        for (auto& tp : threadProf) {
+            profile.eval.evalCalls += tp.eval.evalCalls;
+            profile.eval.gradientCalls += tp.eval.gradientCalls;
+            profile.eval.primIterations += tp.eval.primIterations;
+            profile.eval.fullPrimEvals += tp.eval.fullPrimEvals;
+            profile.buildFieldMs += tp.buildFieldMs;
+            profile.cellVertexMs += tp.cellVertexMs;
+            profile.topologyMs += tp.topologyMs;
+            profile.orientMs += tp.orientMs;
+            profile.dedupMs += tp.dedupMs;
+            profile.cornerEvals += tp.cornerEvals;
+            profile.edgeTests += tp.edgeTests;
+            profile.crossingEdges += tp.crossingEdges;
+            profile.edgeCacheLookups += tp.edgeCacheLookups;
+            profile.edgeCacheHits += tp.edgeCacheHits;
+            profile.crossingCells += tp.crossingCells;
+            profile.vertices += tp.vertices;
+            profile.triangles += tp.triangles;
+        }
+    }
+
+    // Merge in deterministic job order (map node pointers stay stable, so
+    // chunkList can hold Mesh* into the map).
+    for (size_t idx = 0; idx < nJobs; idx++) {
+        if (!results[idx].have) continue;
+        const ChunkJob& j = jobs[idx];
+        auto& mesh = out.chunks.emplace(j.id, std::move(results[idx].mesh)).first->second;
+        mesh.cookie = out.nextCookie++;
+        out.chunkList.push_back({j.id, &mesh});
+        out.trisTotal += (long long)mesh.indices.size() / 3;
+    }
+
+    QueryPerformanceCounter(&t1);
+    out.extractMs = qpcMs(t0, t1);
+    out.extractedVersion = model.version;
+    out.chunksTotal = (int)out.chunkList.size();
+    g_frameProfile.meshExtractMs += out.extractMs;
+    printf("[MeshPath] extraction: %d chunks, %lld tris, %.1f ms\n",
+           out.chunksTotal, out.trisTotal, out.extractMs);
+    if (doProfile) {
+        const SDFEvalStats& ev = profile.eval;
+        printf("[ExtractProfile] total=%.1fms buildField=%.1fms cellVertex=%.1fms "
+               "topology=%.1fms orient=%.1fms dedup=%.1fms\n",
+               out.extractMs, profile.buildFieldMs, profile.cellVertexMs,
+               profile.topologyMs, profile.orientMs, profile.dedupMs);
+        printf("[ExtractProfile] evalCalls=%lld (corner=%lld grad=%lld*6=%lld) "
+               "primIter=%lld fullEval=%lld\n",
+               ev.evalCalls, profile.cornerEvals, ev.gradientCalls,
+               ev.gradientCalls * 6, ev.primIterations, ev.fullPrimEvals);
+        printf("[ExtractProfile] edgeTests=%lld crossingEdges=%lld "
+               "cacheLookups=%lld cacheHits=%lld (%.1f%%) crossingCells=%lld "
+               "vertices=%lld triangles=%lld\n",
+               profile.edgeTests, profile.crossingEdges,
+               profile.edgeCacheLookups, profile.edgeCacheHits,
+               profile.edgeCacheLookups
+                   ? 100.0 * profile.edgeCacheHits / profile.edgeCacheLookups
+                   : 0.0,
+               profile.crossingCells, profile.vertices, profile.triangles);
+    }
+    fflush(stdout);
+}
+
+================================================================================
+6. MESH RENDER MAIN PATH + BLIT
+   src/runtime/xfawa_winrt.cpp:1007-1036 (globals), 1739-1750 (meshPathEnabled),
+   1961-2038 (方案D background extraction), 2045-2171 (meshPathRenderFrame),
+   2175-2192 (meshPathBlitToDIB)
+===============================================================================
+// ====================== P6 Mesh Main Path (forward decls) ======================
+// Env-gated next-generation main path: the scene canvas SDF model is extracted
+// to chunk meshes once (on version change) and the visible chunks are rasterized
+// each frame via OpenGLBackend::RenderMeshes (single readback). Default (env
+// unset) keeps the legacy march path unchanged.
+struct MeshPathCache {
+    std::unordered_map<uint64_t, Mesh> chunks;         // chunk id → extracted mesh
+    std::vector<std::pair<uint64_t, Mesh*>> chunkList; // stable draw order
+    uint64_t extractedVersion = 0;                     // sdfModel.version consumed
+    uint64_t nextCookie = 1;                           // GPU buffer cache cookies
+    int chunksTotal = 0;
+    long long trisTotal = 0;
+    double extractMs = 0;
+};
+static std::mutex g_meshCacheMutex;
+static std::shared_ptr<MeshPathCache> g_meshCacheCurrent;  // published cache (shared_ptr keeps rasters alive)
+static bool g_meshPathReady = false;
+static bool g_meshPathEnabled = false;
+static bool g_meshSelfTest = false;
+static bool g_meshPathActiveThisFrame = false;
+static const uint32_t* g_meshPathPixels = nullptr;
+static int g_meshPathW = 0, g_meshPathH = 0;
+static int g_benchFrames = 0;        // 0 = unlimited (XFAWA_BENCH_FRAMES)
+static int g_benchFrameCounter = 0;
+static bool g_benchClosed = false;   // guard against re-entry from queued WM_PAINTs
+static bool g_meshPathPending = false;  // background extraction in flight (skip march fallback)
+
+static bool meshPathEnabled();
+static bool meshPathRenderFrame(XRCanvas3DCommand& canvas, const RenderView& rv, int fullW, int fullH);
+static void meshPathBlitToDIB(uint32_t* dst, int dstW, int dstH);
+
+static bool meshPathEnabled() {
+    if (!g_meshPathReady) {
+        const char* v = getenv("XFAWA_MESH");
+        g_meshPathEnabled = v && atoi(v) != 0;
+        const char* s = getenv("XFAWA_MESH_SELFTEST");
+        g_meshSelfTest = s && atoi(s) != 0;
+        const char* b = getenv("XFAWA_BENCH_FRAMES");
+        g_benchFrames = b ? atoi(b) : 0;
+        g_meshPathReady = true;
+    }
+    return g_meshPathEnabled;
+}
+
+// ====================== Background extraction (方案D) ======================
+// Interactive path: extraction runs on a worker thread so the first frame does
+// not block. The render thread snapshots the (quiescent) model, the worker
+// extracts into a fresh MeshPathCache, and the result is published atomically
+// via shared_ptr swap. Frames before publication fall back to the march path.
+// Bench/selftest modes force synchronous extraction so their measurements and
+// the silhouette self-test keep their exact current semantics.
+static std::mutex g_meshExtractMutex;
+static std::condition_variable g_meshExtractCv;
+static std::thread g_meshExtractThread;
+static bool g_meshExtractRunning = false;
+static bool g_meshExtractShutdown = false;
+static bool g_meshExtractPending = false;
+static std::shared_ptr<SDFModel> g_meshExtractSnapshot;
+
+static void meshPathExtractWorker() {
+    for (;;) {
+        std::shared_ptr<SDFModel> snap;
+        {
+            std::unique_lock<std::mutex> lk(g_meshExtractMutex);
+            g_meshExtractCv.wait(lk, [] { return g_meshExtractShutdown || g_meshExtractPending; });
+            if (g_meshExtractShutdown) return;
+            g_meshExtractPending = false;
+            snap = g_meshExtractSnapshot;
+        }
+        auto fresh = std::make_shared<MeshPathCache>();
+        meshPathExtractModel(*snap, *fresh);
+        std::lock_guard<std::mutex> lk(g_meshCacheMutex);
+        g_meshCacheCurrent = std::move(fresh);
+    }
+}
+
+static void meshPathShutdownExtract();   // fwd (joined via atexit / explicit call)
+
+static void meshPathRequestExtract(const SDFModel& model) {
+    std::lock_guard<std::mutex> lk(g_meshExtractMutex);
+    // Snapshot on the render thread: the model is quiescent between frames
+    // here (RebuildAcceleration already ran, Put/Clear happen during scene
+    // building), so copying primitives + rebuilding an identical grid is safe.
+    // The worker never touches the live model. Kick off new work only when the
+    // version actually changed: the render thread re-requests every frame while
+    // the published cache is stale, and re-flagging pending for an identical
+    // version would make the worker immediately re-extract the same snapshot
+    // (a multi-second repeat loop starving the render thread).
+    if (!g_meshExtractSnapshot || g_meshExtractSnapshot->version != model.version) {
+        auto snap = std::make_shared<SDFModel>();
+        snap->primitives = model.primitives;   // already Prepare()'d by the frame's rebuild
+        snap->version = model.version;
+        snap->RebuildAcceleration();           // rebuild grid + worldBounds identically
+        g_meshExtractSnapshot = snap;
+        g_meshExtractPending = true;
+        if (!g_meshExtractRunning) {
+            g_meshExtractRunning = true;
+            std::atexit(meshPathShutdownExtract);   // join the worker at process exit
+            g_meshExtractThread = std::thread(meshPathExtractWorker);
+        }
+        g_meshExtractCv.notify_one();
+    }
+}
+
+static void meshPathShutdownExtract() {
+    {
+        std::lock_guard<std::mutex> lk(g_meshExtractMutex);
+        g_meshExtractShutdown = true;
+        g_meshExtractCv.notify_all();
+    }
+    if (g_meshExtractRunning) {
+        if (g_meshExtractThread.joinable()) g_meshExtractThread.join();
+        g_meshExtractRunning = false;
+    }
+}
+
+// Bench + selftest keep the synchronous (blocking) first-frame extraction so
+// timings and the silhouette comparison behave exactly as before. Interactive
+// use gets the non-blocking background extraction.
+static bool meshPathSyncExtract() {
+    return g_benchFrames > 0 || g_meshSelfTest;
+}
+
+// Rasterize the visible chunks of the scene canvas via the GL mesh path.
+// Returns true when mesh pixels are ready (the caller blits them instead of the
+// march pixels). Camera + frustum follow the scene march convention
+// (renderMultiPrimitiveFrame): look_at with forward=(-sy*cp, sp, -cy*cp) and
+// perspective(fov, aspect, 0.1, 100) at the same 240x180 internal resolution.
+static bool meshPathRenderFrame(XRCanvas3DCommand& canvas, const RenderView& rv, int fullW, int fullH) {
+    const uint64_t curVersion = canvas.sdfModel.version;
+    std::shared_ptr<MeshPathCache> cache;
+    {
+        std::lock_guard<std::mutex> lk(g_meshCacheMutex);
+        cache = g_meshCacheCurrent;
+    }
+    if (!cache || cache->extractedVersion != curVersion) {
+        if (meshPathSyncExtract()) {
+            // Bench/selftest: blocking first-frame extraction (exact prior
+            // behavior so timings + silhouette comparison stay comparable).
+            auto fresh = std::make_shared<MeshPathCache>();
+            meshPathExtractModel(canvas.sdfModel, *fresh);
+            {
+                std::lock_guard<std::mutex> lk(g_meshCacheMutex);
+                g_meshCacheCurrent = fresh;
+            }
+            cache = std::move(fresh);
+        } else {
+            // Interactive: kick off background extraction; frames fall back to
+            // the march path until the mesh is ready.
+            g_meshPathPending = true;
+            meshPathRequestExtract(canvas.sdfModel);
+            return false;
+        }
+    }
+    if (!cache || cache->chunkList.empty()) return false;
+
+    int max_w = 240, max_h = 180;
+    float aspect = (float)fullW / (float)fullH;
+    int rw, rh;
+    if (aspect > 1.0f) {
+        rw = max_w;
+        rh = (int)(rw / aspect);
+        if (rh > max_h) { rh = max_h; rw = (int)(rh * aspect); }
+    } else {
+        rh = max_h;
+        rw = (int)(rh * aspect);
+        if (rw > max_w) { rw = max_w; rh = (int)(rw / aspect); }
+    }
+    if (rw < 1) rw = 1;
+    if (rh < 1) rh = 1;
+
+    float yawRad = rv.yaw * 3.14159265f / 180.0f;
+    float pitchRad = rv.pitch * 3.14159265f / 180.0f;
+    float cy = cosf(yawRad), sy = sinf(yawRad);
+    float cp = cosf(pitchRad), sp = sinf(pitchRad);
+    Vec3 camPos = {rv.posX, rv.posY, rv.posZ};
+    Vec3 forward = {-sy * cp, sp, -cy * cp};
+    Vec3 target = vec3_add(camPos, forward);
+    Mat4 view = mat4_look_at(camPos, target, {0.0f, 1.0f, 0.0f});
+    Mat4 proj = mat4_perspective(rv.fov * 3.14159265f / 180.0f, aspect, 0.1f, 100.0f);
+    Frustum frustum = frustumFromViewProj(mat4_mul(proj, view));
+
+    std::vector<MeshRaster> rasters;
+    rasters.reserve(cache->chunkList.size());
+    long long trisDrawn = 0;
+    for (const auto& kv : cache->chunkList) {
+        const Mesh& mesh = *kv.second;
+        if (!boxInFrustum(frustum, mesh.bounds)) continue;
+        MeshRaster mr;
+        mr.vertices = (const MeshRasterVertex*)mesh.vertices.data();
+        mr.vertexCount = (uint32_t)mesh.vertices.size();
+        mr.indices = mesh.indices.data();
+        mr.indexCount = (uint32_t)mesh.indices.size();
+        mr.cookie = mesh.cookie;
+        rasters.push_back(mr);
+        trisDrawn += (long long)mesh.indices.size() / 3;
+    }
+    if (rasters.empty()) return false;
+
+    RenderView mrv = rv;
+    mrv.cameraMode = 1;      // scene look_at camera
+    mrv.overrideW = rw;      // same internal resolution as the march reference
+    mrv.overrideH = rh;
+    mrv.nearPlane = 0.1f;
+    mrv.farPlane = 100.0f;
+
+    LARGE_INTEGER t0, t1;
+    QueryPerformanceCounter(&t0);
+    bool ok = g_glBackend.RenderMeshes(mrv, rasters.data(), (uint32_t)rasters.size());
+    QueryPerformanceCounter(&t1);
+
+    g_meshPathPixels = g_glBackend.GetMeshPixels();
+    g_meshPathW = g_glBackend.GetMeshWidth();
+    g_meshPathH = g_glBackend.GetMeshHeight();
+
+    g_frameProfile.meshRenderMs += qpcMs(t0, t1);
+    g_frameProfile.chunksVisible += (int)rasters.size();
+    g_frameProfile.chunksTotal = cache->chunksTotal;
+    g_frameProfile.trisDrawn += trisDrawn;
+    g_frameProfile.trisTotal = cache->trisTotal;
+
+    // Self-test (XFAWA_MESH_SELFTEST=1): march the same scene at the same
+    // internal resolution with the same standard look_at camera and report the
+    // silhouette diff vs the mesh rasterization.
+    if (g_meshSelfTest && ok && g_meshPathPixels && rw > 0 && rh > 0) {
+        std::vector<uint32_t> marchBuf((size_t)rw * rh, 0xFF1a1a2e);
+        meshPathSelfTestMarch(frustum, camPos, forward, rv.fov, aspect, rw, rh,
+                              canvas.sceneObjects, marchBuf);
+
+        const size_t n = (size_t)rw * rh;
+        const uint32_t kBG = 0xFF1a1a2e;   // march reference background color
+        int meshLit = 0, marchLit = 0, silDiff = 0;
+        for (size_t i = 0; i < n; i++) {
+            uint32_t a = g_meshPathPixels[i], b = marchBuf[i];
+            bool meshOn = (a & 0x00FFFFFFu) != 0;
+            bool marchOn = b != kBG;
+            if (meshOn) meshLit++;
+            if (marchOn) marchLit++;
+            if (meshOn != marchOn) silDiff++;
+        }
+
+        printf("[MeshSelftest] cam=(%.1f,%.1f,%.1f) yaw=%.0f pitch=%.0f fov=%.0f "
+               "camActive=%d  meshLit=%d marchLit=%d  "
+               "silhouetteDiff=%d/%zu (%.2f%%)\n",
+               rv.posX, rv.posY, rv.posZ, rv.yaw, rv.pitch, rv.fov,
+               (int)g_camera.active,
+               meshLit, marchLit, silDiff, n, 100.0 * silDiff / (double)n);
+        const double pct = 100.0 * silDiff / (double)n;
+        printf("[MeshSelftest] %s (tolerance 5.0%%)\n",
+               pct <= 5.0 ? "PASS" : "FAIL");
+        fflush(stdout);
+    }
+
+    return ok && g_meshPathPixels;
+}
+
+// Nearest-neighbor upscale of the internal mesh raster (rw x rh) into the
+// full DIB, identical to the march path's own internal-res -> canvas upscale.
+static void meshPathBlitToDIB(uint32_t* dst, int dstW, int dstH) {
+    const uint32_t* src = g_meshPathPixels;
+    int rw = g_meshPathW, rh = g_meshPathH;
+    if (!src || rw <= 0 || rh <= 0) return;
+    float scale_x = (float)rw / dstW;
+    float scale_y = (float)rh / dstH;
+    for (int y = 0; y < dstH; y++) {
+        int sy = (int)(y * scale_y);
+        if (sy >= rh) sy = rh - 1;
+        const uint32_t* srow = src + (size_t)sy * rw;
+        uint32_t* drow = dst + (size_t)y * dstW;
+        for (int x = 0; x < dstW; x++) {
+            int sx = (int)(x * scale_x);
+            if (sx >= rw) sx = rw - 1;
+            drow[x] = srow[sx];
+        }
+    }
+}
+
+================================================================================
+7. BACKEND INTERFACE  (src/runtime/xraphics/renderer/IRenderBackend.h, full)
+================================================================================
+#pragma once
+// IRenderBackend.h - Unified Backend Interface for Xraphics
+// All backends (CPU, OpenGL, OpenCL, Vulkan) must implement this interface.
+// Renderer NEVER directly depends on any concrete backend.
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
+// ---- Backend type ----
+enum class BackendType {
+    CPU,       // Reference backend (always available)
+    OpenGL,    // Display only
+    OpenCL,    // Compute only
+    Vulkan,    // Compute + Display (future)
+    Unknown,
+};
+
+// ---- Capabilities ----
+struct BackendCapabilities {
+    bool supportsCompute  = false;
+    bool supportsDisplay  = false;
+    bool supportsInterop  = false;
+    bool supportsAsync    = false;
+    bool supportsMeshRaster = false;  // P5: renders MeshRaster via RenderMesh()
+    std::string name;
+};
+
+// ---- Memory info ----
+struct BackendMemory {
+    uint64_t totalBytes    = 0;
+    uint64_t textureBytes  = 0;
+    uint64_t bufferBytes   = 0;
+    uint64_t kernelBytes   = 0;
+    void reset() { totalBytes = textureBytes = bufferBytes = kernelBytes = 0; }
+};
+
+// ---- Performance info ----
+struct BackendPerf {
+    double frameTimeMs    = 0;
+    double computeTimeMs  = 0;
+    double displayTimeMs  = 0;
+    double uploadTimeMs   = 0;
+    double kernelTimeMs   = 0;
+    uint32_t frameCount   = 0;
+    void reset() { frameTimeMs = computeTimeMs = displayTimeMs = uploadTimeMs = kernelTimeMs = 0; frameCount = 0; }
+};
+
+// ---- Render config ----
+struct RenderConfig {
+    uint32_t width        = 320;
+    uint32_t height       = 240;
+    uint32_t tileSize     = 8;
+    float sdfEpsilon      = 0.003f;
+    uint32_t sdfMaxIter   = 40;
+    float stepMultiplier  = 0.65f;
+    bool enableProfiling  = true;
+    float renderScale     = 1.0f; // 0.5 = half-res internal rendering
+};
+
+// ---- Render view (camera) ----
+struct RenderView {
+    float posX = 0, posY = 0, posZ = 4;
+    float yaw = 0, pitch = 0;
+    float fov = 60;
+    float nearPlane = 0.1f;
+    float farPlane  = 100.0f;
+    // P6 mesh main path extras:
+    // cameraMode: 0 = legacy per-primitive camera (renderPrimitiveTile quirk),
+    //              1 = unified scene camera (renderMultiPrimitiveFrame look_at).
+    int cameraMode = 0;
+    // Mesh raster override resolution (0 = use backend config). Lets the mesh
+    // path render at the same internal resolution as the march reference.
+    int overrideW = 0;
+    int overrideH = 0;
+};
+
+// ---- Scene object (matches XRSceneObject) ----
+struct RenderObject {
+    int    sceneType = 2;    // 2=box, 3=sphere, etc.
+    float  posX = 0, posY = 0, posZ = 0;
+    float  sizeX = 2, sizeY = 2, sizeZ = 2;
+    uint32_t color = 0xFFFF8800;
+    float  rotation = 0;
+};
+
+// ---- Mesh raster input (P5) ----
+// Field layout identical to xraphics_surface::MeshVertex so an extracted
+// Mesh can be passed by pointer without a copy.
+struct MeshRasterVertex {
+    float px, py, pz;
+    float nx, ny, nz;
+    uint32_t color;  // 0xRRGGBB (alpha ignored)
+};
+
+struct MeshRaster {
+    const MeshRasterVertex* vertices = nullptr;
+    uint32_t vertexCount = 0;
+    const uint32_t* indices = nullptr;
+    uint32_t indexCount = 0;  // multiple of 3 (triangle list)
+    uint64_t cookie = 0;      // P6: VBO/IBO cache identity (0 = always re-upload)
+};
+
+// ---- IRenderBackend (unified interface) ----
+class IRenderBackend {
+public:
+    virtual ~IRenderBackend() = default;
+
+    // --- Lifecycle ---
+    virtual bool Init(HWND hwnd, const RenderConfig& config) = 0;
+    virtual void Shutdown() = 0;
+
+    // --- Frame ---
+    virtual void BeginFrame() = 0;
+    virtual void Render(const RenderView& view, const std::vector<RenderObject>& objects) = 0;
+    virtual void EndFrame() = 0;
+    virtual void Present(HDC hdc, int destX, int destY, int destW, int destH) = 0;
+
+    // --- Events ---
+    virtual void OnResize(int width, int height) = 0;
+
+    // --- Mesh rasterization (P5) ---
+    virtual bool RenderMesh(const RenderView& view, const MeshRaster& mesh) {
+        (void)view; (void)mesh;
+        return false;
+    }
+
+    // --- Batch mesh rasterization (P6) ---
+    virtual bool RenderMeshes(const RenderView& view, const MeshRaster* meshes, uint32_t meshCount) {
+        (void)view; (void)meshes; (void)meshCount;
+        return false;
+    }
+
+    // --- Query ---
+    virtual BackendType GetType() const = 0;
+    virtual BackendCapabilities GetCapabilities() const = 0;
+    virtual BackendMemory GetMemoryUsage() const = 0;
+    virtual BackendPerf GetPerformanceInfo() const = 0;
+
+    // --- Pixel access (for display backends & reference comparison) ---
+    virtual const uint32_t* GetFramePixels() const = 0;
+    virtual int GetFrameWidth() const = 0;
+    virtual int GetFrameHeight() const = 0;
+
+    // --- Pixel source injection (compute - display backends) ---
+    virtual void SetPixelSource(const uint32_t* pixels, int w, int h) { (void)pixels; (void)w; (void)h; }
+
+    // --- Reference verification (GPU backends override these) ---
+    virtual bool IsReference() const { return true; }
+    virtual int CompareWithReference(const IRenderBackend* ref) const {
+        // Default: compare own pixels against ref's pixels
+        if (!ref) return -1;
+        int w = GetFrameWidth(), h = GetFrameHeight();
+        if (w != ref->GetFrameWidth() || h != ref->GetFrameHeight()) return -2;
+        const uint32_t* a = GetFramePixels();
+        const uint32_t* b = ref->GetFramePixels();
+        if (!a || !b) return -3;
+        int diffs = 0;
+        for (int i = 0; i < w * h; i++) {
+            uint32_t ca = a[i], cb = b[i];
+            int dr = abs((int)((ca>>16)&0xFF) - (int)((cb>>16)&0xFF));
+            int dg = abs((int)((ca>> 8)&0xFF) - (int)((cb>> 8)&0xFF));
+            int db = abs((int)((ca    )&0xFF) - (int)((cb    )&0xFF));
+            if (dr > 1 || dg > 1 || db > 1) diffs++;
+        }
+        return diffs;
+    }
+};
+
+================================================================================
+8. OPENGL BACKEND (DISPLAY + MESH RASTER)
+   src/runtime/xraphics/renderer/opengl/OpenGLBackend.h + .cpp (full)
+================================================================================
+#pragma once
+// OpenGLBackend.h - OpenGL Display Backend
+// Inherits IRenderBackend. Display-only: receives pixel buffer, uploads as texture, draws fullscreen quad.
+// P5: also rasterizes triangle meshes (MeshRaster) with VBO/IBO + a real camera + depth buffer.
+// P6: batch mesh rasterization (RenderMeshes) with a per-cookie VBO/IBO cache.
+
+#include "../IRenderBackend.h"
+#include <gl/GL.h>
+#include <unordered_map>
+#include <vector>
+
+class OpenGLBackend : public IRenderBackend {
+public:
+    OpenGLBackend() = default;
+    ~OpenGLBackend() override { Shutdown(); }
+
+    // IRenderBackend
+    bool Init(HWND hwnd, const RenderConfig& config) override;
+    void Shutdown() override;
+    void BeginFrame() override;
+    void Render(const RenderView& view, const std::vector<RenderObject>& objects) override;
+    void EndFrame() override;
+    void Present(HDC hdc, int destX, int destY, int destW, int destH) override;
+    void OnResize(int width, int height) override;
+
+    BackendType GetType() const override { return BackendType::OpenGL; }
+    BackendCapabilities GetCapabilities() const override {
+        BackendCapabilities c;
+        c.supportsDisplay = true;
+        c.supportsMeshRaster = true;
+        c.name = "OpenGL Display";
+        return c;
+    }
+    BackendMemory GetMemoryUsage() const override;
+    BackendPerf GetPerformanceInfo() const override;
+
+    const uint32_t* GetFramePixels() const override { return pixels_; }
+    int GetFrameWidth() const override { return texW_; }
+    int GetFrameHeight() const override { return texH_; }
+
+    // Store external pixel buffer reference for display
+    void SetPixelSource(const uint32_t* pixels, int w, int h) override {
+        pixels_ = pixels;
+        srcW_ = w;
+        srcH_ = h;
+    }
+
+    // --- P5: triangle mesh rasterization (VBO/IBO) ---
+    bool RenderMesh(const RenderView& view, const MeshRaster& mesh) override;
+    // --- P6: batch draw with one readback ---
+    bool RenderMeshes(const RenderView& view, const MeshRaster* meshes, uint32_t meshCount) override;
+
+    // Last RenderMesh result (0xRRGGBB per pixel, top-down), plus readback size.
+    const uint32_t* GetMeshPixels() const { return meshPixels_.empty() ? nullptr : meshPixels_.data(); }
+    int GetMeshWidth() const { return meshW_; }
+    int GetMeshHeight() const { return meshH_; }
+
+private:
+    HWND hwnd_ = nullptr;
+    HDC hdc_ = nullptr;
+    HGLRC hglrc_ = nullptr;
+    GLuint texture_ = 0;
+    int texW_ = 0, texH_ = 0;
+    int srcW_ = 0, srcH_ = 0;
+    bool initialized_ = false;
+
+    const uint32_t* pixels_ = nullptr;
+
+    // Mesh raster state
+    struct MeshBufferEntry {
+        GLuint vbo = 0;
+        GLuint ibo = 0;
+        uint32_t vc = 0;
+        uint32_t ic = 0;
+    };
+    std::unordered_map<uint64_t, MeshBufferEntry> meshBufs_;
+    int meshW_ = 0, meshH_ = 0;
+    std::vector<uint32_t> meshPixels_;
+
+    // GL 1.5 entry points (loaded via wglGetProcAddress on Windows)
+    typedef void (APIENTRY* PFNGLGENBUFFERSPROC_LOCAL)(GLsizei n, GLuint* buffers);
+    typedef void (APIENTRY* PFNGLBINDBUFFERPROC_LOCAL)(GLenum target, GLuint buffer);
+    typedef void (APIENTRY* PFNGLBUFFERDATAPROC_LOCAL)(GLenum target, ptrdiff_t size, const void* data, GLenum usage);
+    typedef void (APIENTRY* PFNGLDELETEBUFFERSPROC_LOCAL)(GLsizei n, const GLuint* buffers);
+    PFNGLGENBUFFERSPROC_LOCAL    pfn_glGenBuffers_ = nullptr;
+    PFNGLBINDBUFFERPROC_LOCAL    pfn_glBindBuffer_ = nullptr;
+    PFNGLBUFFERDATAPROC_LOCAL    pfn_glBufferData_ = nullptr;
+    PFNGLDELETEBUFFERSPROC_LOCAL pfn_glDeleteBuffers_ = nullptr;
+
+    BackendPerf perf_;
+    RenderConfig config_;
+
+    void CreateTexture();
+    void DestroyTexture();
+    void DestroyMeshBuffers();
+    void LoadGLFunctions();
+    bool DrawMeshesInternal(const RenderView& view, const MeshRaster* meshes, uint32_t meshCount);
+    void BuildMeshCamera(const RenderView& view, float outProj[16], float outModel[16]) const;
+};
+
+// ------------------------- OpenGLBackend.cpp -------------------------
+#include "OpenGLBackend.h"
+#include <cstdio>
+#include <cstring>
+#include <cmath>
+#include <cstddef>
+
+#ifndef GL_BGRA_EXT
+#define GL_BGRA_EXT 0x80E1
+#endif
+#ifndef GL_ARRAY_BUFFER
+#define GL_ARRAY_BUFFER 0x8892
+#endif
+#ifndef GL_ELEMENT_ARRAY_BUFFER
+#define GL_ELEMENT_ARRAY_BUFFER 0x8893
+#endif
+#ifndef GL_STATIC_DRAW
+#define GL_STATIC_DRAW 0x88E4
+#endif
+#ifndef GL_DEPTH_TEST
+#define GL_DEPTH_TEST 0x0B71
+#endif
+#ifndef GL_DEPTH_BUFFER_BIT
+#define GL_DEPTH_BUFFER_BIT 0x00000100
+#endif
+#ifndef GL_COLOR_BUFFER_BIT
+#define GL_COLOR_BUFFER_BIT 0x00004000
+#endif
+#ifndef GL_CLIP_PLANE0
+#define GL_CLIP_PLANE0 0x3000
+#endif
+
+bool OpenGLBackend::Init(HWND hwnd, const RenderConfig& config) {
+    if (initialized_) return true;
+    hwnd_ = hwnd;
+    config_ = config;
+
+    hdc_ = GetDC(hwnd_);
+    if (!hdc_) return false;
+
+    PIXELFORMATDESCRIPTOR pfd = {};
+    pfd.nSize        = sizeof(pfd);
+    pfd.nVersion     = 1;
+    pfd.dwFlags      = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+    pfd.iPixelType   = PFD_TYPE_RGBA;
+    pfd.cColorBits   = 32;
+    pfd.cDepthBits   = 16;  // P5: depth buffer for mesh rasterization
+    pfd.iLayerType   = PFD_MAIN_PLANE;
+
+    int pf = ChoosePixelFormat(hdc_, &pfd);
+    if (!pf || !SetPixelFormat(hdc_, pf, &pfd)) {
+        ReleaseDC(hwnd_, hdc_);
+        hdc_ = nullptr;
+        return false;
+    }
+
+    hglrc_ = wglCreateContext(hdc_);
+    if (!hglrc_) {
+        ReleaseDC(hwnd_, hdc_);
+        hdc_ = nullptr;
+        return false;
+    }
+
+    wglMakeCurrent(hdc_, hglrc_);
+    LoadGLFunctions();
+    initialized_ = true;
+    return true;
+}
+
+void OpenGLBackend::LoadGLFunctions() {
+    pfn_glGenBuffers_    = (PFNGLGENBUFFERSPROC_LOCAL)wglGetProcAddress("glGenBuffers");
+    pfn_glBindBuffer_    = (PFNGLBINDBUFFERPROC_LOCAL)wglGetProcAddress("glBindBuffer");
+    pfn_glBufferData_    = (PFNGLBUFFERDATAPROC_LOCAL)wglGetProcAddress("glBufferData");
+    pfn_glDeleteBuffers_ = (PFNGLDELETEBUFFERSPROC_LOCAL)wglGetProcAddress("glDeleteBuffers");
+    if (!pfn_glGenBuffers_ || !pfn_glBindBuffer_ || !pfn_glBufferData_ || !pfn_glDeleteBuffers_) {
+        // Modern Windows opengl32.dll exports the GL 1.5 entry points directly.
+        HMODULE gl = GetModuleHandleA("opengl32.dll");
+        if (gl) {
+            if (!pfn_glGenBuffers_)    pfn_glGenBuffers_    = (PFNGLGENBUFFERSPROC_LOCAL)GetProcAddress(gl, "glGenBuffers");
+            if (!pfn_glBindBuffer_)    pfn_glBindBuffer_    = (PFNGLBINDBUFFERPROC_LOCAL)GetProcAddress(gl, "glBindBuffer");
+            if (!pfn_glBufferData_)    pfn_glBufferData_    = (PFNGLBUFFERDATAPROC_LOCAL)GetProcAddress(gl, "glBufferData");
+            if (!pfn_glDeleteBuffers_) pfn_glDeleteBuffers_ = (PFNGLDELETEBUFFERSPROC_LOCAL)GetProcAddress(gl, "glDeleteBuffers");
+        }
+    }
+}
+
+void OpenGLBackend::Shutdown() {
+    DestroyTexture();
+    DestroyMeshBuffers();
+    if (hglrc_) {
+        wglMakeCurrent(nullptr, nullptr);
+        wglDeleteContext(hglrc_);
+        hglrc_ = nullptr;
+    }
+    if (hdc_ && hwnd_) {
+        ReleaseDC(hwnd_, hdc_);
+        hdc_ = nullptr;
+    }
+    initialized_ = false;
+}
+
+void OpenGLBackend::BeginFrame() {
+    perf_.reset();
+}
+
+void OpenGLBackend::Render(const RenderView& view, const std::vector<RenderObject>& objects) {
+    (void)view; (void)objects;
+    // Display-only backend: no compute
+}
+
+void OpenGLBackend::EndFrame() {}
+
+// Camera matching the CPU ray-march reference.
+//  - cameraMode 0 (legacy, renderPrimitiveTile): per-pixel ray =
+//      normalize(M * (ndc_x, ndc_y, -1)) with M = RX(pitch) * Y including the
+//      yaw sign and pitch self-reference quirk. The GL frustum has
+//      tanHalfX = aspect*fovScale, tanHalfY = fovScale with
+//      fovScale = view.fov * 0.5 / 75, and the view matrix is the true 3x3
+//      inverse [R | -R*cam]. Matrices are column-major.
+//  - cameraMode 1 (scene, renderMultiPrimitiveFrame): standard
+//      mat4_look_at(cam, cam+forward, up) with forward=(-sy*cp, sp, -cy*cp) and
+//      mat4_perspective(fovDeg, aspect, near, far). The row-major Mat4 flat
+//      array equals the GL column-major array, so the same numbers load
+//      directly. Aspect uses the override (raster) resolution, which the
+//      march path guarantees equals the full-canvas aspect.
+void OpenGLBackend::BuildMeshCamera(const RenderView& view, float outProj[16], float outModel[16]) const {
+    int w = view.overrideW > 0 ? view.overrideW : (config_.width ? (int)config_.width : 320);
+    int h = view.overrideH > 0 ? view.overrideH : (config_.height ? (int)config_.height : 240);
+    float aspect = (float)w / (float)h;
+    float nearP = view.nearPlane > 0.0f ? view.nearPlane : 0.1f;
+    float farP = view.farPlane > 0.0f ? view.farPlane : 100.0f;
+
+    float yawRad = view.yaw * 3.14159265f / 180.0f;
+    float pitchRad = view.pitch * 3.14159265f / 180.0f;
+
+    if (view.cameraMode == 1) {
+        // ---- Scene look_at camera (renderMultiPrimitiveFrame) ----
+        float cy = cosf(yawRad), sy = sinf(yawRad);
+        float cp = cosf(pitchRad), sp = sinf(pitchRad);
+        float tanHalf = tanf(view.fov * 3.14159265f / 360.0f);
+        // Perspective (column-major == row-major Mat4 flat).
+        outProj[0] = 1.0f / (aspect * tanHalf); outProj[4] = 0.0f;            outProj[8]  = 0.0f;                       outProj[12] = 0.0f;
+        outProj[1] = 0.0f;                      outProj[5] = 1.0f / tanHalf; outProj[9]  = 0.0f;                       outProj[13] = 0.0f;
+        outProj[2] = 0.0f;                      outProj[6] = 0.0f;            outProj[10] = -(farP + nearP) / (farP - nearP); outProj[14] = -(2.0f * farP * nearP) / (farP - nearP);
+        outProj[3] = 0.0f;                      outProj[7] = 0.0f;            outProj[11] = -1.0f;                       outProj[15] = 0.0f;
+        // look_at(cam, cam + forward, up=(0,1,0)), forward = (-sy*cp, sp, -cy*cp)
+        float fx = -sy * cp, fy = sp, fz = -cy * cp;
+        // s = normalize(cross(f, up)); u = cross(s, f)
+        float sx = -fz, syy = 0.0f, sz = fx;  // cross(f, (0,1,0)) = (f.y*0-f.z*1, f.z*0-f.x*0, f.x*1-f.y*0)
+        float sl = sx * sx + syy * syy + sz * sz;
+        if (sl > 1e-12f) { float inv = 1.0f / sqrtf(sl); sx *= inv; syy *= inv; sz *= inv; }
+        float ux = syy * fz - sz * fy, uy = sz * fx - sx * fz, uz = sx * fy - syy * fx;
+        float tx = -(sx * view.posX + syy * view.posY + sz * view.posZ);
+        float ty = -(ux * view.posX + uy * view.posY + uz * view.posZ);
+        float tz = (fx * view.posX + fy * view.posY + fz * view.posZ);
+        outModel[0] = sx; outModel[4] = syy; outModel[8]  = sz;  outModel[12] = tx;
+        outModel[1] = ux; outModel[5] = uy;  outModel[9]  = uz;  outModel[13] = ty;
+        outModel[2] = -fx; outModel[6] = -fy; outModel[10] = -fz; outModel[14] = tz;
+        outModel[3] = 0.0f; outModel[7] = 0.0f; outModel[11] = 0.0f; outModel[15] = 1.0f;
+        return;
+    }
+
+    // ---- Legacy per-primitive camera (renderPrimitiveTile quirk) ----
+    float fovScale = view.fov * 0.5f / 75.0f;
+    if (fovScale <= 0.0f) fovScale = 0.5f;
+    float tanHalfX = aspect * fovScale, tanHalfY = fovScale;
+
+    float l = -tanHalfX * nearP, r = tanHalfX * nearP;
+    float b = -tanHalfY * nearP, t = tanHalfY * nearP;
+    // Perspective projection: clip = P * view, then divide by w.
+    outProj[0] = 2.0f * nearP / (r - l); outProj[4] = 0.0f;             outProj[8]  = 0.0f;                          outProj[12] = 0.0f;
+    outProj[1] = 0.0f;                   outProj[5] = 2.0f * nearP / (t - b); outProj[9]  = 0.0f;                  outProj[13] = 0.0f;
+    outProj[2] = 0.0f;                   outProj[6] = 0.0f;             outProj[10] = -(farP + nearP) / (farP - nearP); outProj[14] = -2.0f * farP * nearP / (farP - nearP);
+    outProj[3] = 0.0f;                   outProj[7] = 0.0f;             outProj[11] = -1.0f;                       outProj[15] = 0.0f;
+
+    float cy = cosf(yawRad), sy = sinf(yawRad);
+    float cp = cosf(pitchRad), sp = sinf(pitchRad);
+    // Replicate the CPU ray-march camera transform in renderPrimitiveTile
+    // EXACTLY (including its yaw sign and pitch self-reference quirk):
+    //   yawed_x = x*cy - z*sy;  yawed_z = x*sy + z*cy;
+    //   x = yawed_x;  y = y*cp - yawed_z*sp;  z = y*sp + yawed_z*cp;
+    // This is the linear map M (camera->world):
+    //   M = [cy, 0, -sy; -sy*sp, cp, -cy*sp; sy*k, cp*sp, cy*k], k = cp - sp^2
+    // M is not orthogonal (pitch quirk), so the view matrix uses the true
+    // 3x3 inverse R = M^-1: view = [R | -R*cam].
+    float k = cp - sp * sp;
+    float m[3][3] = {
+        {cy,       0.0f,     -sy},
+        {-sy * sp, cp,       -cy * sp},
+        {sy * k,   cp * sp,  cy * k},
+    };
+    float det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+              - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+              + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    float idet = 1.0f / det;
+    float inv[3][3];
+    inv[0][0] =  (m[1][1] * m[2][2] - m[1][2] * m[2][1]) * idet;
+    inv[0][1] = -(m[0][1] * m[2][2] - m[0][2] * m[2][1]) * idet;
+    inv[0][2] =  (m[0][1] * m[1][2] - m[0][2] * m[1][1]) * idet;
+    inv[1][0] = -(m[1][0] * m[2][2] - m[1][2] * m[2][0]) * idet;
+    inv[1][1] =  (m[0][0] * m[2][2] - m[0][2] * m[2][0]) * idet;
+    inv[1][2] = -(m[0][0] * m[1][2] - m[0][2] * m[1][0]) * idet;
+    inv[2][0] =  (m[1][0] * m[2][1] - m[1][1] * m[2][0]) * idet;
+    inv[2][1] = -(m[0][0] * m[2][1] - m[0][1] * m[2][0]) * idet;
+    inv[2][2] =  (m[0][0] * m[1][1] - m[0][1] * m[1][0]) * idet;
+    // View = [inv | -inv*cam], column-major (column 0 = camera right axis).
+    float tx = -(inv[0][0] * view.posX + inv[0][1] * view.posY + inv[0][2] * view.posZ);
+    float ty = -(inv[1][0] * view.posX + inv[1][1] * view.posY + inv[1][2] * view.posZ);
+    float tz = -(inv[2][0] * view.posX + inv[2][1] * view.posY + inv[2][2] * view.posZ);
+    outModel[0] = inv[0][0]; outModel[4] = inv[0][1]; outModel[8]  = inv[0][2]; outModel[12] = tx;
+    outModel[1] = inv[1][0]; outModel[5] = inv[1][1]; outModel[9]  = inv[1][2]; outModel[13] = ty;
+    outModel[2] = inv[2][0]; outModel[6] = inv[2][1]; outModel[10] = inv[2][2]; outModel[14] = tz;
+    outModel[3] = 0.0f; outModel[7] = 0.0f; outModel[11] = 0.0f; outModel[15] = 1.0f;
+}
+
+bool OpenGLBackend::RenderMesh(const RenderView& view, const MeshRaster& mesh) {
+    return RenderMeshes(view, &mesh, 1);
+}
+
+bool OpenGLBackend::RenderMeshes(const RenderView& view, const MeshRaster* meshes, uint32_t meshCount) {
+    return DrawMeshesInternal(view, meshes, meshCount);
+}
+
+bool OpenGLBackend::DrawMeshesInternal(const RenderView& view, const MeshRaster* meshes, uint32_t meshCount) {
+    if (!initialized_ || !hglrc_ || !pfn_glGenBuffers_ || !pfn_glBindBuffer_ ||
+        !pfn_glBufferData_ || !pfn_glDeleteBuffers_)
+        return false;
+    if (!meshes || meshCount == 0)
+        return false;
+    wglMakeCurrent(hdc_, hglrc_);
+
+    const int w = view.overrideW > 0 ? view.overrideW : (config_.width ? (int)config_.width : 320);
+    const int h = view.overrideH > 0 ? view.overrideH : (config_.height ? (int)config_.height : 240);
+    meshW_ = w; meshH_ = h;
+    if ((int)meshPixels_.size() < w * h) meshPixels_.assign((size_t)w * h, 0);
+
+    float proj[16], model[16];
+    BuildMeshCamera(view, proj, model);
+
+    glViewport(0, 0, w, h);
+    glMatrixMode(GL_PROJECTION);
+    glLoadMatrixf(proj);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadMatrixf(model);
+
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+
+    // Fixed white material + normals so the readback mask is unambiguous
+    // (ambient floor guarantees brightness well above the cleared background).
+    glEnable(GL_LIGHTING);
+    glEnable(GL_LIGHT0);
+    float lpos[4] = {0.0f, 0.0f, 1.0f, 0.0f};
+    float la[4] = {0.6f, 0.6f, 0.6f, 1.0f};
+    float ld[4] = {0.4f, 0.4f, 0.4f, 1.0f};
+    glLightfv(GL_LIGHT0, GL_POSITION, lpos);
+    glLightfv(GL_LIGHT0, GL_AMBIENT, la);
+    glLightfv(GL_LIGHT0, GL_DIFFUSE, ld);
+    glEnable(GL_COLOR_MATERIAL);
+    glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE);
+    glColor4f(0.85f, 0.85f, 0.85f, 1.0f);
+    glShadeModel(GL_SMOOTH);
+
+    uint32_t drawnTris = 0;
+    for (uint32_t m = 0; m < meshCount; m++) {
+        const MeshRaster& mesh = meshes[m];
+        if (!mesh.vertices || mesh.vertexCount == 0 || !mesh.indices || mesh.indexCount == 0)
+            continue;
+
+        // Per-cookie VBO/IBO cache. cookie==0 always re-uploads (legacy single
+        // RenderMesh callers, where buffers were keyed by count only).
+        MeshBufferEntry& e = meshBufs_[mesh.cookie];
+        const bool reupload = (mesh.cookie == 0) ||
+                              (e.vc != mesh.vertexCount) || (e.ic != mesh.indexCount);
+        if (reupload) {
+            if (e.vbo) { pfn_glDeleteBuffers_(1, &e.vbo); pfn_glDeleteBuffers_(1, &e.ibo); }
+            e.vbo = e.ibo = 0;
+            pfn_glGenBuffers_(1, &e.vbo);
+            pfn_glGenBuffers_(1, &e.ibo);
+            pfn_glBindBuffer_(GL_ARRAY_BUFFER, e.vbo);
+            pfn_glBufferData_(GL_ARRAY_BUFFER, (ptrdiff_t)(mesh.vertexCount * sizeof(MeshRasterVertex)),
+                              mesh.vertices, GL_STATIC_DRAW);
+            pfn_glBindBuffer_(GL_ELEMENT_ARRAY_BUFFER, e.ibo);
+            pfn_glBufferData_(GL_ELEMENT_ARRAY_BUFFER, (ptrdiff_t)(mesh.indexCount * sizeof(uint32_t)),
+                              mesh.indices, GL_STATIC_DRAW);
+            pfn_glBindBuffer_(GL_ARRAY_BUFFER, 0);
+            pfn_glBindBuffer_(GL_ELEMENT_ARRAY_BUFFER, 0);
+            e.vc = mesh.vertexCount;
+            e.ic = mesh.indexCount;
+        }
+
+        pfn_glBindBuffer_(GL_ARRAY_BUFFER, e.vbo);
+        pfn_glBindBuffer_(GL_ELEMENT_ARRAY_BUFFER, e.ibo);
+        glEnableClientState(GL_VERTEX_ARRAY);
+        glEnableClientState(GL_NORMAL_ARRAY);
+        glVertexPointer(3, GL_FLOAT, sizeof(MeshRasterVertex), (const void*)offsetof(MeshRasterVertex, px));
+        glNormalPointer(GL_FLOAT, sizeof(MeshRasterVertex), (const void*)offsetof(MeshRasterVertex, nx));
+        glDrawElements(GL_TRIANGLES, (GLsizei)mesh.indexCount, GL_UNSIGNED_INT, (const void*)0);
+        glDisableClientState(GL_VERTEX_ARRAY);
+        glDisableClientState(GL_NORMAL_ARRAY);
+    }
+
+    glDisable(GL_LIGHTING);
+    glDisable(GL_LIGHT0);
+    glDisable(GL_COLOR_MATERIAL);
+    glDisable(GL_DEPTH_TEST);
+    pfn_glBindBuffer_(GL_ARRAY_BUFFER, 0);
+    pfn_glBindBuffer_(GL_ELEMENT_ARRAY_BUFFER, 0);
+
+    // Read back and flip vertically (GL origin is bottom-left). Convert the
+    // raw RGBA bytes to 0xAARRGGBB to match march/display pixel format.
+    std::vector<uint8_t> tmp((size_t)w * h * 4);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, tmp.data());
+    for (int y = 0; y < h; y++) {
+        const uint8_t* row = tmp.data() + (size_t)(h - 1 - y) * w * 4;
+        uint32_t* dst = meshPixels_.data() + (size_t)y * w;
+        for (int x = 0; x < w; x++) {
+            uint32_t r = row[x * 4 + 0], g = row[x * 4 + 1], b = row[x * 4 + 2], a = row[x * 4 + 3];
+            dst[x] = (a << 24) | (r << 16) | (g << 8) | b;
+        }
+    }
+
+    glFlush();
+    return true;
+}
+
+void OpenGLBackend::Present(HDC hdc, int destX, int destY, int destW, int destH) {
+    (void)hdc; (void)destX; (void)destY; (void)destW; (void)destH;
+    if (!initialized_ || !hglrc_ || !pixels_ || srcW_ <= 0 || srcH_ <= 0) return;
+    wglMakeCurrent(hdc_, hglrc_);
+
+    // Upload texture
+    if (texW_ != srcW_ || texH_ != srcH_) {
+        DestroyTexture();
+        glGenTextures(1, &texture_);
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, srcW_, srcH_, 0,
+                     GL_BGRA_EXT, GL_UNSIGNED_BYTE, pixels_);
+        texW_ = srcW_;
+        texH_ = srcH_;
+    } else {
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, srcW_, srcH_,
+                        GL_BGRA_EXT, GL_UNSIGNED_BYTE, pixels_);
+    }
+
+    // Viewport matching the window client area
+    glViewport(0, 0, destW, destH);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, destW, destH, 0, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+    glEnable(GL_TEXTURE_2D);
+    glBindTexture(GL_TEXTURE_2D, texture_);
+
+    glBegin(GL_QUADS);
+    glTexCoord2f(0, 0); glVertex2f(0, 0);
+    glTexCoord2f(1, 0); glVertex2f((float)destW, 0);
+    glTexCoord2f(1, 1); glVertex2f((float)destW, (float)destH);
+    glTexCoord2f(0, 1); glVertex2f(0, (float)destH);
+    glEnd();
+
+    glDisable(GL_TEXTURE_2D);
+    glFlush();
+
+    SwapBuffers(hdc_);
+}
+
+void OpenGLBackend::OnResize(int width, int height) {
+    (void)width; (void)height;
+}
+
+BackendMemory OpenGLBackend::GetMemoryUsage() const {
+    BackendMemory mem;
+    if (texture_) {
+        mem.textureBytes = texW_ * texH_ * 4;
+        mem.totalBytes = mem.textureBytes;
+    }
+    for (const auto& kv : meshBufs_) {
+        const MeshBufferEntry& e = kv.second;
+        mem.bufferBytes += e.vc * sizeof(MeshRasterVertex) + e.ic * sizeof(uint32_t);
+    }
+    mem.totalBytes += mem.bufferBytes;
+    return mem;
+}
+
+BackendPerf OpenGLBackend::GetPerformanceInfo() const {
+    return perf_;
+}
+
+void OpenGLBackend::CreateTexture() {
+    if (!texture_ && texW_ > 0 && texH_ > 0) {
+        glGenTextures(1, &texture_);
+        glBindTexture(GL_TEXTURE_2D, texture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texW_, texH_, 0,
+                     GL_BGRA_EXT, GL_UNSIGNED_BYTE, nullptr);
+    }
+}
+
+void OpenGLBackend::DestroyTexture() {
+    if (texture_) {
+        glDeleteTextures(1, &texture_);
+        texture_ = 0;
+    }
+    texW_ = texH_ = 0;
+}
+
+void OpenGLBackend::DestroyMeshBuffers() {
+    if (initialized_ && pfn_glDeleteBuffers_) {
+        for (auto& kv : meshBufs_) {
+            MeshBufferEntry& e = kv.second;
+            if (e.vbo) pfn_glDeleteBuffers_(1, &e.vbo);
+            if (e.ibo) pfn_glDeleteBuffers_(1, &e.ibo);
+            e.vbo = e.ibo = 0;
+        }
+    }
+    meshBufs_.clear();
+}
+
+================================================================================
+9. CPU BACKEND  (src/runtime/xraphics/renderer/cpu/CPUBackend.h + .cpp, full)
+   Delegates rendering to xfawa_winrt.cpp's renderMultiPrimitiveFrame via the
+   xr_cpu_render_frame bridge.
+================================================================================
+#pragma once
+// CPUBackend.h - CPU SDF Ray March Backend (Reference implementation)
+// Always available on all platforms. Used to verify GPU output.
+
+#include "../IRenderBackend.h"
+#include <vector>
+#include <cstdint>
+
+class CPUBackend : public IRenderBackend {
+public:
+    CPUBackend() = default;
+    ~CPUBackend() override { Shutdown(); }
+
+    // IRenderBackend
+    bool Init(HWND hwnd, const RenderConfig& config) override;
+    void Shutdown() override;
+    void BeginFrame() override;
+    void Render(const RenderView& view, const std::vector<RenderObject>& objects) override;
+    void EndFrame() override;
+    void Present(HDC hdc, int destX, int destY, int destW, int destH) override;
+    void OnResize(int width, int height) override;
+
+    BackendType GetType() const override { return BackendType::CPU; }
+    BackendCapabilities GetCapabilities() const override {
+        BackendCapabilities c;
+        c.supportsCompute = true;
+        c.supportsDisplay = true;
+        c.name = "CPU Reference";
+        return c;
+    }
+    BackendMemory GetMemoryUsage() const override;
+    BackendPerf GetPerformanceInfo() const override;
+
+    const uint32_t* GetFramePixels() const override { return pixelBuffer_.data(); }
+    int GetFrameWidth() const override { return renderW_; }
+    int GetFrameHeight() const override { return renderH_; }
+    bool IsReference() const override { return true; }
+
+    // Access to internal profiling data (for benchmark collection)
+    double GetProfilerFrameMs() const { return perf_.frameTimeMs; }
+    double GetProfilerComputeMs() const { return perf_.computeTimeMs; }
+    double GetProfilerRenderMs() const;
+
+private:
+    RenderConfig config_ = {};
+    int renderW_ = 0, renderH_ = 0;
+    std::vector<uint32_t> pixelBuffer_;
+    std::vector<RenderObject> sceneObjects_;
+    BackendPerf perf_;
+
+    HDC memDC_ = nullptr;
+    HBITMAP hBitmap_ = nullptr;
+    void* dibBits_ = nullptr;
+
+    void ResizeInternal(int w, int h);
+};
+
+// ------------------------- CPUBackend.cpp -------------------------
+#include "CPUBackend.h"
+#include <cstring>
+
+// Forward declaration of the existing render function in xfawa_winrt.cpp
+extern void xr_cpu_render_frame(uint32_t* pixels, int width, int height,
+                                const std::vector<RenderObject>& objects);
+
+// ---- Init ----
+bool CPUBackend::Init(HWND hwnd, const RenderConfig& config) {
+    (void)hwnd;
+    config_ = config;
+    renderW_ = (int)config.width;
+    renderH_ = (int)config.height;
+    pixelBuffer_.resize(renderW_ * renderH_);
+    perf_.reset();
+    return true;
+}
+
+// ---- Shutdown ----
+void CPUBackend::Shutdown() {
+    pixelBuffer_.clear();
+    renderW_ = renderH_ = 0;
+}
+
+// ---- Begin / End Frame ----
+void CPUBackend::BeginFrame() { perf_.reset(); }
+void CPUBackend::EndFrame() {}
+
+// ---- Render (delegates to xfawa_winrt.cpp) ----
+void CPUBackend::Render(const RenderView& view, const std::vector<RenderObject>& objects) {
+    if (renderW_ <= 0 || renderH_ <= 0) return;
+    pixelBuffer_.resize(renderW_ * renderH_);
+    xr_cpu_render_frame(pixelBuffer_.data(), renderW_, renderH_, objects);
+    (void)view; // view parameters passed through extern function
+}
+
+// ---- Present (no-op: display is handled by OpenGLBackend + WM_PAINT) ----
+void CPUBackend::Present(HDC hdc, int destX, int destY, int destW, int destH) {
+    (void)hdc; (void)destX; (void)destY; (void)destW; (void)destH;
+    // CPU backend does NOT handle display directly.
+    // The WM_PAINT handler composites 2D+3D and calls the active display backend.
+}
+
+// ---- OnResize ----
+void CPUBackend::OnResize(int width, int height) {
+    if (width == renderW_ && height == renderH_) return;
+    renderW_ = width;
+    renderH_ = height;
+    pixelBuffer_.resize(width * height);
+}
+
+// ---- Memory ----
+BackendMemory CPUBackend::GetMemoryUsage() const {
+    BackendMemory mem;
+    mem.totalBytes = pixelBuffer_.capacity() * sizeof(uint32_t);
+    return mem;
+}
+
+// ---- Perf ----
+BackendPerf CPUBackend::GetPerformanceInfo() const { return perf_; }
+
+// ------------------------- xr_cpu_render_frame bridge (xfawa_winrt.cpp:1034-1050) -----
+void xr_cpu_render_frame(uint32_t* pixels, int width, int height,
+                         const std::vector<RenderObject>& objects) {
+    // Convert RenderObject vector to XRSceneObject vector (matching the existing API)
+    std::vector<XRSceneObject> sceneObjs;
+    sceneObjs.reserve(objects.size());
+    for (auto& o : objects) {
+        XRSceneObject so;
+        so.sceneType = o.sceneType;
+        so.posX = o.posX; so.posY = o.posY; so.posZ = o.posZ;
+        so.sizeX = o.sizeX; so.sizeY = o.sizeY; so.sizeZ = o.sizeZ;
+        so.color = o.color;
+        so.rotation = o.rotation;
+        sceneObjs.push_back(so);
+    }
+    // Call the existing CPU render function
+    renderMultiPrimitiveFrame(pixels, width, height, sceneObjs);
+}
+
+================================================================================
+10. OPENCL COMPUTE BACKEND  (src/runtime/xraphics/renderer/opencl/)
+    Header + host-side skeleton + shared kernel sources. The P4 DC kernels
+    (dc_extract.cl) are the GPU twin of the CPU DualContouringExtractor and
+    must stay numerically identical to it.
+================================================================================
+#pragma once
+// OpenCLBackend.h - OpenCL Compute Backend (Phase 1)
+// Compute-only: runs SDF kernels on GPU, delegates display to OpenGL.
+
+#include "../IRenderBackend.h"
+#include <vector>
+#include <cstdint>
+
+// Forward declare CL types to avoid requiring CL headers in the header
+typedef struct _cl_device_id*    cl_device_id;
+typedef struct _cl_context*      cl_context;
+typedef struct _cl_command_queue* cl_command_queue;
+typedef struct _cl_program*      cl_program;
+typedef struct _cl_kernel*       cl_kernel;
+typedef struct _cl_mem*          cl_mem;
+typedef struct _cl_event*        cl_event;
+
+class OpenCLBackend : public IRenderBackend {
+public:
+    OpenCLBackend() = default;
+    ~OpenCLBackend() override { Shutdown(); }
+
+    // IRenderBackend
+    bool Init(HWND hwnd, const RenderConfig& config) override;
+    void Shutdown() override;
+    void BeginFrame() override;
+    void Render(const RenderView& view, const std::vector<RenderObject>& objects) override;
+    void EndFrame() override;
+    void Present(HDC hdc, int destX, int destY, int destW, int destH) override;
+    void OnResize(int width, int height) override;
+
+    BackendType GetType() const override { return BackendType::OpenCL; }
+    BackendCapabilities GetCapabilities() const override {
+        BackendCapabilities c;
+        c.supportsCompute = true;
+        c.name = "OpenCL Compute";
+        return c;
+    }
+    BackendMemory GetMemoryUsage() const override;
+    BackendPerf GetPerformanceInfo() const override;
+
+    const uint32_t* GetFramePixels() const override { return pixelBuffer_.data(); }
+    int GetFrameWidth() const override { return renderW_; }
+    int GetFrameHeight() const override { return renderH_; }
+    bool IsReference() const override { return false; }
+    int CompareWithReference(const IRenderBackend* ref) const override;
+
+    // Set the display backend to delegate Present() to
+    void SetDisplayBackend(IRenderBackend* display) { displayBackend_ = display; }
+
+private:
+    RenderConfig config_ = {};
+    int renderW_ = 0, renderH_ = 0;
+    int internalW_ = 0, internalH_ = 0;
+    float renderScale_ = 1.0f;
+    std::vector<uint32_t> pixelBuffer_;
+
+    // OpenCL objects
+    cl_device_id     device_       = nullptr;
+    cl_context       context_      = nullptr;
+    cl_command_queue queue_        = nullptr;
+    cl_program       program_      = nullptr;
+    cl_kernel        kernelSphere_      = nullptr;
+    cl_kernel        kernelBox_         = nullptr;
+    cl_kernel        kernelPrimitive_   = nullptr;
+    cl_kernel        kernelSceneMulti_  = nullptr;
+    cl_kernel        kernelNormal_      = nullptr;
+    cl_kernel        kernelShadow_      = nullptr;
+    cl_kernel        kernelLighting_    = nullptr;
+    cl_kernel        kernelRender_      = nullptr;
+    cl_kernel        kernelEasu_     = nullptr;
+    cl_kernel        kernelRcas_     = nullptr;
+    cl_mem           objBuffer_   = nullptr;
+    cl_mem           pixelBufferCL_ = nullptr;
+    cl_mem           outputBufferCL_ = nullptr;
+    cl_mem           rcasBufferCL_ = nullptr;
+    cl_event         readEvent_   = nullptr;
+    int              objBufferCapacity_ = 0;
+    float            lastSceneRadius_ = 10.0f;
+
+    // Display backend (OpenGL)
+    IRenderBackend* displayBackend_ = nullptr;
+
+    BackendPerf perf_;
+    int objCount_ = 0;
+    bool sdSphereTested_     = false;
+    bool sdBoxTested_        = false;
+    bool sdPrimitiveTested_  = false;
+    bool sdSceneMultiTested_ = false;
+    bool sdNormalTested_     = false;
+    bool sdShadowTested_     = false;
+    bool sdLightingTested_   = false;
+    bool sdRenderTested_     = false;
+
+    bool InitCL();
+    bool BuildKernels();
+    void CleanupCL();
+    void ResizeBuffers(int w, int h);
+    void UploadObjects(const std::vector<RenderObject>& objects);
+};
+
+// ------------------------- OpenCLBackend.cpp (host-side skeleton) -------------------------
+// Kernel source composition: OpenCLBackend.cpp embeds the per-primitive
+// test kernels (KERNEL_SD_SPHERE/KERNEL_SD_BOX/KERNEL_SD_PRIMITIVE), the
+// full-scene KERNEL_FSR1 (FSR1 upscaler) plus the shared sources
+//   SDF_PRIMITIVES_SOURCE  (sd_primitives.cl, shared formulas)
+//   DC_EXTRACT_SOURCE      (dc_extract.cl, P4 DC kernels)
+// Program build: clCreateProgramWithSource(program, N sources, ...) then
+// clBuildProgram(..., "-cl-std=CL1.2") WITHOUT -cl-fast-relaxed-math so GPU
+// results stay bit-comparable with the CPU reference.
+
+bool OpenCLBackend::Init(HWND hwnd, const RenderConfig& config) {
+    (void)hwnd;
+    config_ = config;
+    renderScale_ = config.renderScale;
+    renderW_ = (int)config.width;
+    renderH_ = (int)config.height;
+
+    if (!InitCL()) {
+        OPENCL_LOG("[OpenCL] Failed to initialize. Falling back to CPU.\n");
+        return false;
+    }
+    if (!BuildKernels()) {
+        OPENCL_LOG("[OpenCL] Failed to build kernels.\n");
+        CleanupCL();
+        return false;
+    }
+
+    ResizeBuffers(renderW_, renderH_);
+    OPENCL_LOG("[OpenCL] Backend initialized: device=%p\n", (void*)device_);
+    return true;
+}
+
+void OpenCLBackend::Shutdown() {
+    CleanupCL();
+    pixelBuffer_.clear();
+    perf_.reset();
+}
+
+void OpenCLBackend::BeginFrame() { perf_.reset(); }
+
+void OpenCLBackend::EndFrame() {
+    if (readEvent_) {
+        clWaitForEvents(1, &readEvent_);
+        clReleaseEvent(readEvent_);
+        readEvent_ = nullptr;
+    }
+}
+
+void OpenCLBackend::OnResize(int width, int height) {
+    renderW_ = width;
+    renderH_ = height;
+    ResizeBuffers(width, height);
+}
+
+// Render(): runs one-time per-kernel CPU==GPU self-tests (sdSphere, sdBox,
+// sdPrimitive, sdSceneMulti, sdNormal, sdShadow, sdLighting, sdRender), then
+// the real scene render path below.
+void OpenCLBackend::Render(const RenderView& view, const std::vector<RenderObject>& objects) {
+    (void)view;
+    (void)objects;
+    if (renderW_ <= 0 || renderH_ <= 0) return;
+
+    // ... per-kernel self-test blocks (sdSphere/sdBox/sdPrimitive/sdSceneMulti/
+    //     sdNormal/sdShadow/sdLighting/sdRender) with clEnqueueNDRangeKernel
+    //     + CPU comparison, then:
+fill_pixels:
+    pixelBuffer_.resize(renderW_ * renderH_);
+    if (kernelRender_ && !objects.empty()) {
+        UploadObjects(objects);
+        renderScale_ = config_.renderScale;
+
+        float camDist = sqrtf(view.posX*view.posX + view.posY*view.posY + view.posZ*view.posZ);
+        float maxDist = lastSceneRadius_ + camDist + 2.0f;
+        if (maxDist < 10.0f) maxDist = 10.0f;
+
+        int rw = renderW_, rh = renderH_;
+        int iw = internalW_, ih = internalH_;
+
+        // readEvent_ already waited + released by EndFrame()
+        if (pixelBufferCL_ && objBuffer_) {
+            float viewW = 2.0f * tanf(view.fov * 0.5f * 3.14159265f / 180.0f) * fabsf(view.posZ);
+            float viewH = viewW * (float)ih / (float)iw;
+
+            clSetKernelArg(kernelRender_, 0, sizeof(cl_mem), &pixelBufferCL_);
+            clSetKernelArg(kernelRender_, 1, sizeof(int), &iw);
+            clSetKernelArg(kernelRender_, 2, sizeof(int), &ih);
+            clSetKernelArg(kernelRender_, 3, sizeof(cl_mem), &objBuffer_);
+            clSetKernelArg(kernelRender_, 4, sizeof(int), &objCount_);
+            float camX = view.posX, camY = view.posY, camZ = view.posZ;
+            clSetKernelArg(kernelRender_, 5, sizeof(float), &camX);
+            clSetKernelArg(kernelRender_, 6, sizeof(float), &camY);
+            clSetKernelArg(kernelRender_, 7, sizeof(float), &camZ);
+            clSetKernelArg(kernelRender_, 8, sizeof(float), &viewW);
+            clSetKernelArg(kernelRender_, 9, sizeof(float), &viewH);
+            float pixelScale = 0.8f;
+            clSetKernelArg(kernelRender_, 10, sizeof(float), &pixelScale);
+            clSetKernelArg(kernelRender_, 11, sizeof(float), &maxDist);
+            float camYaw = view.yaw, camPitch = view.pitch;
+            clSetKernelArg(kernelRender_, 12, sizeof(float), &camYaw);
+            clSetKernelArg(kernelRender_, 13, sizeof(float), &camPitch);
+
+            size_t global[2] = {(size_t)iw, (size_t)ih};
+            clEnqueueNDRangeKernel(queue_, kernelRender_, 2, nullptr, global, nullptr, 0, nullptr, nullptr);
+
+            if (renderScale_ < 1.0f && kernelEasu_ && outputBufferCL_) {
+                // EASU upscale + RCAS sharpen (FSR1), readback from rcasBufferCL_
+                // or outputBufferCL_ into pixelBuffer_ (async, event = readEvent_)
+            } else {
+                clEnqueueReadBuffer(queue_, pixelBufferCL_, CL_FALSE, 0,
+                                     rw * rh * sizeof(uint32_t), pixelBuffer_.data(), 0, nullptr, &readEvent_);
+            }
+            clFinish(queue_);
+        }
+    } else {
+        // Fill with dark neutral color (avoids white/gray flash when no scene objects)
+        std::fill(pixelBuffer_.begin(), pixelBuffer_.end(), 0xFF111519);
+    }
+}
+
+// ---- Present (delegate to display backend) ----
+void OpenCLBackend::Present(HDC hdc, int destX, int destY, int destW, int destH) {
+    if (displayBackend_) {
+        displayBackend_->SetPixelSource(GetFramePixels(), GetFrameWidth(), GetFrameHeight());
+        displayBackend_->Present(hdc, destX, destY, destW, destH);
+    }
+}
+
+// ---- Internal: UploadObjects (buffer reuse, no per-frame alloc) ----
+// Object layout: 16 floats per object, layout matches dcSdfEval's read:
+//   [0]=sceneType, [1..3]=pos, [4..6]=size, [7]=color bits,
+//   [8]=unused, [9]=boundRadius, [10]=cosRot, [11]=sinRot,
+//   [12..14]=1/size, [15]=scaleMin
+void OpenCLBackend::UploadObjects(const std::vector<RenderObject>& objects) {
+    if (objects.empty()) return;
+    int objCount = (int)objects.size();
+    size_t neededBytes = objCount * 16 * sizeof(float);
+
+    // Compute scene bounding radius (for tmax)
+    float maxObjExtent = 0.0f;
+    float* objData = new float[objCount * 16];
+    for (int i = 0; i < objCount; i++) {
+        const auto& o = objects[i];
+        objData[i*16+0]  = (float)o.sceneType;
+        objData[i*16+1]  = o.posX;  objData[i*16+2]  = o.posY;  objData[i*16+3]  = o.posZ;
+        objData[i*16+4]  = o.sizeX; objData[i*16+5]  = o.sizeY; objData[i*16+6]  = o.sizeZ;
+        uint32_t colBits = o.color;
+        memcpy(&objData[i*16+7], &colBits, sizeof(colBits));
+        objData[i*16+8]  = 0;
+        float boundR = fmaxf(o.sizeX, fmaxf(o.sizeY, o.sizeZ)) * 1.2f;
+        objData[i*16+9]  = boundR;
+        float rotRad = o.rotation * 3.14159265f / 180.0f;
+        float cosR = cosf(rotRad), sinR = sinf(rotRad);
+        objData[i*16+10] = cosR; objData[i*16+11] = sinR;
+        objData[i*16+12] = 1.0f / o.sizeX;
+        objData[i*16+13] = 1.0f / o.sizeY;
+        objData[i*16+14] = 1.0f / o.sizeZ;
+        objData[i*16+15] = fminf(o.sizeX, fminf(o.sizeY, o.sizeZ));
+        float dist = sqrtf(o.posX*o.posX + o.posY*o.posY + o.posZ*o.posZ) + boundR;
+        if (dist > maxObjExtent) maxObjExtent = dist;
+    }
+    lastSceneRadius_ = maxObjExtent;
+
+    // Reuse or grow buffer
+    if (!objBuffer_ || objBufferCapacity_ < objCount) {
+        if (objBuffer_) clReleaseMemObject(objBuffer_);
+        objBufferCapacity_ = objCount + 16;
+        cl_int err;
+        objBuffer_ = clCreateBuffer(context_, CL_MEM_READ_ONLY | CL_MEM_HOST_WRITE_ONLY,
+                                     objBufferCapacity_ * 16 * sizeof(float), nullptr, &err);
+        if (!objBuffer_) { OPENCL_LOG("[OpenCL] UploadObjects: buffer alloc failed.\n"); delete[] objData; return; }
+    }
+    objCount_ = objCount;
+
+    // Blocking write: objData is freed immediately after, so the copy must
+    // complete before we return (async writes could read freed memory).
+    clEnqueueWriteBuffer(queue_, objBuffer_, CL_TRUE, 0, neededBytes, objData, 0, nullptr, nullptr);
+    delete[] objData;
+}
+
+// ------------------------- Shared P4 DC kernels (DCExtractSource.h, full) -------------------------
+// dc_extract.cl - P4 OpenCL surface extraction kernels (Dual Contouring /
+// Surface Nets). CPU twin: SurfaceExtractor.h (DualContouringExtractor::extractRaw).
+// Built WITHOUT -cl-fast-relaxed-math to stay bit-comparable with CPU.
+
+// ---- shared scene evaluator (mirror of SDFLocalField::Eval) ----
+static float dcSdfEval(__global const float* objects, int objCount, float3 p) {
+    float d = 1000.0f;
+    for (int i = 0; i < objCount; i++) {
+        __global const float* o = objects + i * 16;
+        int st = (int)o[0];
+        float px = o[1], py = o[2], pz = o[3];
+        float boundRadius = o[9];
+        float cosRot = o[10], sinRot = o[11];
+        float invSx = o[12], invSy = o[13], invSz = o[14];
+        float scaleMin = o[15];
+        float dx = p.x - px, dy = p.y - py, dz = p.z - pz;
+        float br = boundRadius + d;
+        if (dx * dx + dy * dy + dz * dz > br * br) continue;
+        float opx = dx, opy = dy, opz = dz;
+        if (cosRot != 1.0f) {
+            float rx = opx * cosRot - opz * sinRot;
+            float rz = opx * sinRot + opz * cosRot;
+            opx = rx; opz = rz;
+        }
+        float dObj = sdPrimitiveScene(st, opx * invSx, opy * invSy, opz * invSz) * scaleMin;
+        d = opSmoothUnion(d, dObj, 0.15f);
+    }
+    return d;
+}
+
+// Central-difference gradient, normalized exactly like CPU vec3_norm
+// (1/l multiply, 1e-8 guard) so bits agree with the reference.
+static float3 dcGradient(__global const float* objects, int objCount, float3 p) {
+    const float h = 0.01f;
+    float dx = (dcSdfEval(objects, objCount, (float3)(p.x + h, p.y, p.z))
+              - dcSdfEval(objects, objCount, (float3)(p.x - h, p.y, p.z))) / (2.0f * h);
+    float dy = (dcSdfEval(objects, objCount, (float3)(p.x, p.y + h, p.z))
+              - dcSdfEval(objects, objCount, (float3)(p.x, p.y - h, p.z))) / (2.0f * h);
+    float dz = (dcSdfEval(objects, objCount, (float3)(p.x, p.y, p.z + h))
+              - dcSdfEval(objects, objCount, (float3)(p.x, p.y, p.z - h))) / (2.0f * h);
+    float l = sqrt(dx * dx + dy * dy + dz * dz);
+    if (l < 1e-8f) return (float3)(0.0f, 0.0f, 0.0f);
+    float inv = 1.0f / l;
+    return (float3)(dx * inv, dy * inv, dz * inv);
+}
+
+typedef struct { float px, py, pz, nx, ny, nz; } DcHermitePoint;
+
+// Sign-change edge intersection (mirror of detail::edgeIntersect).
+static int dcEdgeIntersect(__global const float* d, __global const uchar* inside,
+                           int sizeX, int sizeY, int sizeZ,
+                           float cellSize, float originX, float originY, float originZ,
+                           int minX, int minY, int minZ,
+                           __global const float* objects, int objCount,
+                           int ia, int ja, int ka, int ib, int jb, int kb,
+                           DcHermitePoint* out) {
+    size_t na = ((size_t)ia * (sizeY + 1) + ja) * (sizeZ + 1) + ka;
+    size_t nb = ((size_t)ib * (sizeY + 1) + jb) * (sizeZ + 1) + kb;
+    if ((inside[na] != 0) == (inside[nb] != 0)) return 0;
+    float da = d[na], db = d[nb];
+    float t = (da != db) ? (da / (da - db)) : 0.5f;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    float cxa = originX + (minX + ia) * cellSize, cxb = originX + (minX + ib) * cellSize;
+    float cya = originY + (minY + ja) * cellSize, cyb = originY + (minY + jb) * cellSize;
+    float cza = originZ + (minZ + ka) * cellSize, czb = originZ + (minZ + kb) * cellSize;
+    out->px = cxa + t * (cxb - cxa);
+    out->py = cya + t * (cyb - cya);
+    out->pz = cza + t * (czb - cza);
+    float3 n = dcGradient(objects, objCount, (float3)(out->px, out->py, out->pz));
+    out->nx = n.x; out->ny = n.y; out->nz = n.z;
+    return 1;
+}
+
+// 3x3 Gaussian elimination with partial pivoting (mirror of detail::solve3x3).
+static int dcSolve3x3(float a00, float a01, float a02, float b0,
+                      float a10, float a11, float a12, float b1,
+                      float a20, float a21, float a22, float b2,
+                      float* x, float* y, float* z) {
+    float m[3][4] = {
+        { a00, a01, a02, b0 },
+        { a10, a11, a12, b1 },
+        { a20, a21, a22, b2 },
+    };
+    for (int c = 0; c < 3; c++) {
+        int piv = c;
+        float best = fabs(m[c][c]);
+        for (int r = c + 1; r < 3; r++) {
+            float v = fabs(m[r][c]);
+            if (v > best) { best = v; piv = r; }
+        }
+        if (best < 1e-12f) return 0;
+        if (piv != c) {
+            for (int j = 0; j < 4; j++) {
+                float tmp = m[c][j]; m[c][j] = m[piv][j]; m[piv][j] = tmp;
+            }
+        }
+        float dv = m[c][c];
+        for (int j = c; j < 4; j++) m[c][j] /= dv;
+        for (int r = 0; r < 3; r++) {
+            if (r == c) continue;
+            float f = m[r][c];
+            if (f == 0.0f) continue;
+            for (int j = c; j < 4; j++) m[r][j] -= f * m[c][j];
+        }
+    }
+    *x = m[0][3]; *y = m[1][3]; *z = m[2][3];
+    return 1;
+}
+
+// Per-cell vertex (mirror of detail::cellVertex). algo 0 = QEF (DC), else centroid.
+static void dcCellVertex(const DcHermitePoint* hp, int count, int algo,
+                         float* vx, float* vy, float* vz) {
+    if (count == 0) { *vx = 0.0f; *vy = 0.0f; *vz = 0.0f; return; }
+    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+    if (algo == 0) {
+        float a00 = 0, a01 = 0, a02 = 0, a11 = 0, a12 = 0, a22 = 0;
+        float b0 = 0, b1 = 0, b2 = 0;
+        for (int q = 0; q < count; q++) {
+            float n0 = hp[q].nx, n1 = hp[q].ny, n2 = hp[q].nz;
+            float p0 = hp[q].px, p1 = hp[q].py, p2 = hp[q].pz;
+            float np = n0 * p0 + n1 * p1 + n2 * p2;
+            a00 += n0 * n0; a01 += n0 * n1; a02 += n0 * n2;
+            a11 += n1 * n1; a12 += n1 * n2;
+            a22 += n2 * n2;
+            b0 += n0 * np; b1 += n1 * np; b2 += n2 * np;
+        }
+        if (dcSolve3x3(a00, a01, a02, b0, a01, a11, a12, b1, a02, a12, a22, b2,
+                       vx, vy, vz))
+            return;
+        for (int q = 0; q < count; q++) { sx += hp[q].px; sy += hp[q].py; sz += hp[q].pz; }
+        *vx = sx / count; *vy = sy / count; *vz = sz / count;
+        return;
+    }
+    for (int q = 0; q < count; q++) { sx += hp[q].px; sy += hp[q].py; sz += hp[q].pz; }
+    *vx = sx / count; *vy = sy / count; *vz = sz / count;
+}
+
+// Kernel A: evaluate the SDF at every chunk corner.
+__kernel void dc_field_eval(
+    __global const float* objects, int objCount,
+    int sizeX, int sizeY, int sizeZ,
+    float cellSize, float originX, float originY, float originZ,
+    int minX, int minY, int minZ,
+    __global float* d, __global uchar* inside)
+{
+    int idx = get_global_id(0);
+    int n = (sizeX + 1) * (sizeY + 1) * (sizeZ + 1);
+    if (idx >= n) return;
+    int k = idx % (sizeZ + 1);
+    int t = idx / (sizeZ + 1);
+    int j = t % (sizeY + 1);
+    int i = t / (sizeY + 1);
+    float px = originX + (minX + i) * cellSize;
+    float py = originY + (minY + j) * cellSize;
+    float pz = originZ + (minZ + k) * cellSize;
+    float v = dcSdfEval(objects, objCount, (float3)(px, py, pz));
+    d[idx] = v;
+    inside[idx] = v < 0.0f ? 1 : 0;
+}
+
+// Kernel B: one work item per cell; writes the cell vertex (position +
+// gradient normal) and present flag. Slot layout matches CPU RawExtract:
+// cid = (i*sy + j)*sz + k.
+__kernel void dc_cell_vertex(
+    __global const float* objects, int objCount,
+    int sizeX, int sizeY, int sizeZ,
+    float cellSize, float originX, float originY, float originZ,
+    int minX, int minY, int minZ,
+    __global const float* d, __global const uchar* inside,
+    int algo,
+    __global uchar* present, __global float* vpos, __global float* vnorm)
+{
+    int idx = get_global_id(0);
+    int n = sizeX * sizeY * sizeZ;
+    if (idx >= n) return;
+    int k = idx % sizeZ;
+    int t = idx / sizeZ;
+    int j = t % sizeY;
+    int i = t / sizeY;
+
+    DcHermitePoint hp[12];
+    int cnt = 0;
+    for (int q = 0; q < 4; q++) {
+        int dj = (q >> 1) & 1, dk = q & 1;
+        if (dcEdgeIntersect(d, inside, sizeX, sizeY, sizeZ, cellSize, originX, originY, originZ,
+                            minX, minY, minZ, objects, objCount,
+                            i, j + dj, k + dk, i + 1, j + dj, k + dk, &hp[cnt])) cnt++;
+        if (dcEdgeIntersect(d, inside, sizeX, sizeY, sizeZ, cellSize, originX, originY, originZ,
+                            minX, minY, minZ, objects, objCount,
+                            i + dj, j, k + dk, i + dj, j + 1, k + dk, &hp[cnt])) cnt++;
+        if (dcEdgeIntersect(d, inside, sizeX, sizeY, sizeZ, cellSize, originX, originY, originZ,
+                            minX, minY, minZ, objects, objCount,
+                            i + dj, j + dk, k, i + dj, j + dk, k + 1, &hp[cnt])) cnt++;
+    }
+    if (cnt == 0) { present[idx] = 0; return; }
+
+    float vx, vy, vz;
+    dcCellVertex(hp, cnt, algo, &vx, &vy, &vz);
+    float cx0 = originX + (minX + i) * cellSize, cx1 = originX + (minX + i + 1) * cellSize;
+    float cy0 = originY + (minY + j) * cellSize, cy1 = originY + (minY + j + 1) * cellSize;
+    float cz0 = originZ + (minZ + k) * cellSize, cz1 = originZ + (minZ + k + 1) * cellSize;
+    vx = max(cx0, min(cx1, vx));
+    vy = max(cy0, min(cy1, vy));
+    vz = max(cz0, min(cz1, vz));
+    float3 grad = dcGradient(objects, objCount, (float3)(vx, vy, vz));
+
+    present[idx] = 1;
+    vpos[idx * 3 + 0] = vx; vpos[idx * 3 + 1] = vy; vpos[idx * 3 + 2] = vz;
+    vnorm[idx * 3 + 0] = grad.x; vnorm[idx * 3 + 1] = grad.y; vnorm[idx * 3 + 2] = grad.z;
+}
+
+// Kernel C: one work item per interior grid edge; sets crossed[e] when the
+// edge has a sign change. Enumeration must match decodeRawEdge exactly:
+// x-edges, then y-edges, then z-edges, each row-major (i,j,k).
+__kernel void dc_edge_quad(
+    __global const float* objects, int objCount,
+    int sizeX, int sizeY, int sizeZ,
+    float cellSize, float originX, float originY, float originZ,
+    int minX, int minY, int minZ,
+    __global const float* d, __global const uchar* inside,
+    __global uchar* crossed)
+{
+    int e = get_global_id(0);
+    int ex = sizeX * (sizeY - 1) * (sizeZ - 1);
+    int ey = (sizeX - 1) * sizeY * (sizeZ - 1);
+    int ez = (sizeX - 1) * (sizeY - 1) * sizeZ;
+    if (e >= ex + ey + ez) return;
+    crossed[e] = 0;
+    int fa, li, x, y, z;
+    if (e < ex)           { fa = 0; li = e;         x = sizeX;     y = sizeY - 1; z = sizeZ - 1; }
+    else if (e < ex + ey) { fa = 1; li = e - ex;    x = sizeX - 1; y = sizeY;     z = sizeZ - 1; }
+    else                  { fa = 2; li = e - ex - ey; x = sizeX - 1; y = sizeY - 1; z = sizeZ; }
+    int k = li % z;
+    int t = li / z;
+    int j = t % y;
+    int i = t / y;
+    int ia, ja, ka, ib, jb, kb;
+    if (fa == 0)      { ia = i;     ja = j + 1; ka = k + 1; ib = i + 1; jb = j + 1; kb = k + 1; }
+    else if (fa == 1) { ia = i + 1; ja = j;     ka = k + 1; ib = i + 1; jb = j + 1; kb = k + 1; }
+    else              { ia = i + 1; ja = j + 1; ka = k;     ib = i + 1; jb = j + 1; kb = k + 1; }
+    DcHermitePoint hit;
+    if (dcEdgeIntersect(d, inside, sizeX, sizeY, sizeZ, cellSize, originX, originY, originZ,
+                        minX, minY, minZ, objects, objCount,
+                        ia, ja, ka, ib, jb, kb, &hit))
+        crossed[e] = 1;
+}
+
+================================================================================
+11. CAMERA + CULLING STATE
+    src/runtime/xfawa_winrt.cpp:206-214 (XRCamera), 1412-1418 (RenderView build)
+================================================================================
+// Camera state (single active camera per window)
+struct XRCamera {
+    float posX = 0.0f, posY = 1.6f, posZ = 5.0f;
+    float yaw = 180.0f;    // degrees (horizontal rotation)
+    float pitch = 0.0f;    // degrees (vertical rotation)
+    float fov = 75.0f;     // degrees
+    bool active = false;
+};
+static XRCamera g_camera;
+
+// WM_PAINT: RenderView built from the active camera (default fallback pos 0,0,4 /
+// yaw 0 / pitch 0 / fov 60 when the camera is inactive):
+RenderView rv;
+rv.posX = g_camera.active ? g_camera.posX : 0.0f;
+rv.posY = g_camera.active ? g_camera.posY : 0.0f;
+rv.posZ = g_camera.active ? g_camera.posZ : 4.0f;
+rv.yaw = g_camera.active ? g_camera.yaw : 0.0f;
+rv.pitch = g_camera.active ? g_camera.pitch : 0.0f;
+rv.fov = g_camera.active ? g_camera.fov : 60.0f;
+
+// Camera convention (scene mode, shared by mesh raster, self-test march and the
+// legacy multi-object march path):
+//   forward = (-sy*cp, sp, -cy*cp) with cy=cos(yaw), sy=sin(yaw), cp=cos(pitch), sp=sin(pitch)
+//   view    = mat4_look_at(camPos, camPos + forward, up=(0,1,0))
+//   proj    = mat4_perspective(fovDeg, aspect, near=0.1, far=100)
+//   frustum = frustumFromViewProj(proj * view)
+//   culling = boxInFrustum(frustum, mesh.bounds) for chunks,
+//             sphereInFrustum(frustum, objPos, boundRadius) for objects
+
+================================================================================
+12. COMPOSITE / FRAME PIPELINE (WM_PAINT)
+    src/runtime/xfawa_winrt.cpp:1324-1570 (case WM_PAINT), key parts below
+================================================================================
+case WM_PAINT: {
+    PAINTSTRUCT ps{};
+    HDC dc = BeginPaint(hwnd, &ps);
+    LARGE_INTEGER frameStart, tCompStart, tGdiStart, tBackendStart, frameEnd;
+    QueryPerformanceCounter(&frameStart);
+
+    updateButtonAnimations();
+
+    RECT clientRect{};
+    GetClientRect(hwnd, &clientRect);
+    int W = clientRect.right - clientRect.left;
+    int H = clientRect.bottom - clientRect.top;
+
+    // ... cached DIB section (CreateDIBSection, 32bpp, top-down) sized W x H ...
+
+    // (a) Keep the persistent scene's acceleration structures in sync: rebuild
+    //     (spatial grid + world bounds + per-primitive constants) only when
+    //     sdfModel.version != sdfIndexSyncedVersion.
+    for (auto& canvas : g_canvas3d) {
+        if (canvas.sceneType == 10) {
+            if (canvas.sdfModel.version != canvas.sdfIndexSyncedVersion) {
+                canvas.sdfModel.RebuildAcceleration();
+                canvas.sdfIndexSyncedVersion = canvas.sdfModel.version;
+            }
+            break;
+        }
+    }
+
+    g_meshPathActiveThisFrame = false;  // reset each frame
+    g_meshPathPending = false;          // reset each frame
+
+    if (meshPathEnabled()) {
+        // P6 mesh main path: extract once, frustum-cull + rasterize visible chunks.
+        for (auto& canvas : g_canvas3d) {
+            if (canvas.sceneType == 10 && !canvas.sdfModel.primitives.empty()) {
+                if (meshPathRenderFrame(canvas, rv, W, H)) {
+                    g_meshPathActiveThisFrame = true;
+                    hasSceneObjects = true;
+                }
+                break;
+            }
+        }
+    }
+
+    // While a background mesh extraction is in flight the frame is skipped
+    // entirely: the legacy march fallback over the whole scene (e.g. 65k boxes)
+    // would block the render thread, which is exactly what the async path
+    // (方案D) exists to avoid.
+    if (!g_meshPathActiveThisFrame && !g_meshPathPending) {
+        // Legacy march path: gather scene objects and run the active compute
+        // backend (RenderObject list -> g_activeCompute->Render(rv, objs)).
+        std::vector<RenderObject> renderObjs;
+        for (auto& canvas : g_canvas3d) {
+            if (canvas.sceneType == 10) {
+                renderObjs.reserve(canvas.sceneObjects.size());
+                for (auto& obj : canvas.sceneObjects) {
+                    RenderObject ro;
+                    ro.sceneType = obj.sceneType;
+                    ro.posX = obj.posX; ro.posY = obj.posY; ro.posZ = obj.posZ;
+                    ro.sizeX = obj.sizeX; ro.sizeY = obj.sizeY; ro.sizeZ = obj.sizeZ;
+                    ro.color = obj.color;
+                    ro.rotation = obj.rotation;
+                    renderObjs.push_back(ro);
+                }
+                hasSceneObjects = !renderObjs.empty();
+                break;
+            }
+        }
+        g_activeCompute->BeginFrame();
+        g_activeCompute->Render(rv, renderObjs);
+        g_activeCompute->EndFrame();
+    }
+
+    // Render non-scene 3D canvases (CPU ray march) and composite into DIB
+    for (auto& canvas : g_canvas3d) {
+        if (canvas.sceneType == 10) continue;
+        if (canvas.needsRender) renderCanvas3D(canvas);
+    }
+
+    QueryPerformanceCounter(&tCompStart);
+    if (dibBits) {
+        // (b) blit each non-scene canvas (row/col clipped) into dibBits
+        // (c) base 3D layer:
+        if (g_meshPathActiveThisFrame) {
+            meshPathBlitToDIB((uint32_t*)dibBits, W, H);
+        } else {
+            const uint32_t* framePixels = g_activeCompute->GetFramePixels();
+            int fw = g_activeCompute->GetFrameWidth();
+            int fh = g_activeCompute->GetFrameHeight();
+            if (framePixels && fw > 0 && fh > 0) {
+                uint32_t* dst = (uint32_t*)dibBits;
+                int copyW = (fw < W) ? fw : W;
+                int copyH = (fh < H) ? fh : H;
+                for (int y = 0; y < copyH; y++) {
+                    memcpy(dst + y * W, framePixels + y * fw, copyW * sizeof(uint32_t));
+                }
+            }
+        }
+    }
+
+    // GDI renders 2D elements on top of the DIB
+    QueryPerformanceCounter(&tGdiStart);
+    for (const auto& rect : g_rects) paintRect(dibDc, rect);
+    for (const auto& box : g_boxes) paintBox(dibDc, box);
+    for (const auto& input : g_inputs) paintInput(dibDc, input);
+    for (auto& button : g_buttons) { applyButtonAnimation(button); paintButton(dibDc, button); }
+    for (const auto& text : g_texts) paintText(dibDc, text);
+
+    // Upload the complete frame via OpenGL display backend
+    QueryPerformanceCounter(&tBackendStart);
+    if (dibBits) {
+        g_glBackend.SetPixelSource((const uint32_t*)dibBits, W, H);
+        g_glBackend.Present(dc, 0, 0, W, H);
+    }
+    QueryPerformanceCounter(&frameEnd);
+
+    // Accumulate frame profiler
+    g_frameProfile.compositingMs += qpcMs(tCompStart, tGdiStart);
+    g_frameProfile.gdiPaintMs += qpcMs(tGdiStart, tBackendStart);
+    g_frameProfile.backendMs += qpcMs(tBackendStart, frameEnd);
+    g_frameProfile.frameTimeMs += qpcMs(frameStart, frameEnd);
+    g_frameProfile.frameCount++;
+
+    // Print report every 10 frames
+    if (g_frameProfile.frameCount % 10 == 0) {
+        g_profiler.accumulate(g_frameProfile);
+        g_profiler.printReport();
+        fflush(stdout);
+        g_frameProfile.reset();
+    }
+
+    // Benchmark mode: auto-close after XFAWA_BENCH_FRAMES frames with a
+    // forced final report (so headless runs produce the numbers).
+    if (g_benchFrames > 0) {
+        g_benchFrameCounter++;
+        if (g_benchFrameCounter >= g_benchFrames && !g_benchClosed) {
+            g_benchClosed = true;
+            bool savedLog = g_xrLogEnabled;
+            g_xrLogEnabled = true;
+            g_profiler.accumulate(g_frameProfile);
+            g_frameProfile.reset();  // avoid re-adding the same data below
+            g_profiler.printReport();
+            g_xrLogEnabled = savedLog;
+            printf("[Bench] captured %d frames, exiting.\n", g_benchFrameCounter);
+            fflush(stdout);
+            SelectObject(dibDc, oldFont);
+            EndPaint(hwnd, &ps);
+            PostQuitMessage(0);
+            return 0;
+        }
+    }
+
+    SelectObject(dibDc, oldFont);
+    EndPaint(hwnd, &ps);
+    return 0;
+}
+
+================================================================================
+13. LEGACY MARCH PATH (reference / fallback when XFAWA_MESH unset)
+    src/runtime/xfawa_winrt.cpp:2441-2941
+================================================================================
+// Multi-object scene SDF: evaluates all objects, union via smooth blend
+struct SceneObjectSDF {
+    int sceneType;
+    float px, py, pz;
+    float sx, sy, sz;
+    uint32_t color;
+    float rotation;
+    float boundRadius;
+    // Precomputed per-object constants (eliminates trig/div per SDF call)
+    float cosRot, sinRot;
+    float invSx, invSy, invSz;
+    float scaleMin;
+};
+
+__forceinline static float sdSceneMulti(const SceneObjectSDF* objs, int count, Vec3 p) {
+    if (count == 0) return 1000.0f;
+    float d = 1000.0f;
+    for (int i = 0; i < count; i++) {
+        float dx = p.x - objs[i].px, dy = p.y - objs[i].py, dz = p.z - objs[i].pz;
+        float distSq = dx*dx + dy*dy + dz*dz;
+        float br = objs[i].boundRadius + d;
+        if (distSq > br * br) continue;
+
+        float opx = dx, opy = dy, opz = dz;
+        if (objs[i].cosRot != 1.0f) {
+            float rx = opx * objs[i].cosRot - opz * objs[i].sinRot;
+            float rz = opx * objs[i].sinRot + opz * objs[i].cosRot;
+            opx = rx; opz = rz;
+        }
+        Vec3 sp = { opx * objs[i].invSx, opy * objs[i].invSy, opz * objs[i].invSz };
+        float dObj = sdPrimitive(objs[i].sceneType, sp) * objs[i].scaleMin;
+        d = opSmoothUnion(d, dObj, 0.15f);
+    }
+    return d;
+}
+
+// Legacy march per-pixel ray (camera quirk): ray_dir = normalize(M * (ndc_x, ndc_y, -1))
+// with ndc_x = (2*x*invW-1)*aspect*fov, ndc_y = (1-2*y*invH)*fov, fov=g_camera.fov*0.5/75
+// and the yaw/pitch transform:
+//   yawed_x = rd.x*cy - rd.z*sy; yawed_z = rd.x*sy + rd.z*cy;
+//   rd.x = yawed_x; rd.y = rd.y*cp - yawed_z*sp; rd.z = rd.y*sp + yawed_z*cp;
+// (This is the camera the OpenGLBackend cameraMode=0 replicates exactly.)
+// March: t += d * 0.65f, hit when d < SDF_EPSILON (0.003), max 40 iter (SDF_MAX_ITER),
+// t max 12.0. Background 0xFF1a1a2e. Early ray rejection via SceneAABB (rayMissesAABB).
+
+// renderMultiPrimitiveFrame (xfawa_winrt.cpp:2795-2941): builds the internal
+// 240x180 max resolution by aspect, uses the STANDARD scene camera
+// (mat4_look_at + mat4_perspective, forward=(-sy*cp, sp, -cy*cp)) for the
+// frustum + culling, gathers SceneObjectSDF array with sphereInFrustum culling,
+// computes sceneBox AABB, then splits tiles (TILE_SIZE_3D=8) across
+// std::thread::hardware_concurrency() worker threads (multiPrimitiveTileWorker),
+// and finally nearest-neighbor upscales g_renderBuffer to the full canvas:
+float scale_x = (float)rw / width;
+float scale_y = (float)rh / height;
+for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+        int src_x = (int)(x * scale_x);
+        int src_y = (int)(y * scale_y);
+        if (src_x >= rw) src_x = rw - 1;
+        if (src_y >= rh) src_y = rh - 1;
+        pixels[y * width + x] = g_renderBuffer[src_y * rw + src_x];
+    }
+}
+
+// renderCanvas3D (xfawa_winrt.cpp:3057-3081): dispatches canvas.sceneType -
+// sceneObjects non-empty -> renderMultiPrimitiveFrame; 0=mushroom, 1=tree,
+// 2-9=renderPrimitiveFrame.
+
+================================================================================
+14. SELF-TEST MARCH (march reference for the P6 mesh silhouette check)
+    src/runtime/xfawa_winrt.cpp:2482-2535
+================================================================================
+// Standard-camera CPU march used as the P6 mesh selftest reference. The camera
+// matches BuildMeshCamera cameraMode=1 (mat4_look_at + mat4_perspective), NOT
+// the legacy renderPrimitiveTile quirk camera, so it agrees with the mesh
+// rasterization. The object list is frustum-culled the same way
+// renderMultiPrimitiveFrame builds its SceneObjectSDF array.
+static void meshPathSelfTestMarch(const Frustum& frustum, const Vec3& camPos,
+                                  const Vec3& forward, float fovDeg, float aspect,
+                                  int rw, int rh,
+                                  const std::vector<XRSceneObject>& objects,
+                                  std::vector<uint32_t>& out) {
+    std::vector<SceneObjectSDF> sdfObjs;
+    sdfObjs.reserve(objects.size());
+    for (size_t i = 0; i < objects.size(); i++) {
+        const XRSceneObject& o = objects[i];
+        Vec3 op = {o.posX, o.posY, o.posZ};
+        float br = fmaxf(o.sizeX, fmaxf(o.sizeY, o.sizeZ)) * 1.2f;
+        if (!sphereInFrustum(frustum, op, br)) continue;
+        SceneObjectSDF s;
+        s.sceneType = o.sceneType;
+        s.px = o.posX; s.py = o.posY; s.pz = o.posZ;
+        s.sx = o.sizeX; s.sy = o.sizeY; s.sz = o.sizeZ;
+        s.color = o.color;
+        s.rotation = o.rotation;
+        s.boundRadius = br;
+        float rad = o.rotation * 3.14159265f / 180.0f;
+        s.cosRot = cosf(rad); s.sinRot = sinf(rad);
+        s.invSx = 1.0f / fmaxf(s.sx, 0.001f);
+        s.invSy = 1.0f / fmaxf(s.sy, 0.001f);
+        s.invSz = 1.0f / fmaxf(s.sz, 0.001f);
+        s.scaleMin = fminf(fminf(s.sx, s.sy), s.sz);
+        sdfObjs.push_back(s);
+    }
+
+    const Vec3 up = {0.0f, 1.0f, 0.0f};
+    Vec3 svec = vec3_norm(vec3_cross(forward, up));
+    Vec3 uvec = vec3_cross(svec, forward);
+    float tanHalf = tanf(fovDeg * 3.14159265f / 360.0f);
+    float invW = 1.0f / rw, invH = 1.0f / rh;
+    const int objCount = (int)sdfObjs.size();
+    for (int y = 0; y < rh; y++) {
+        for (int x = 0; x < rw; x++) {
+            float ndc_x = (2.0f * (x + 0.5f) * invW - 1.0f) * aspect * tanHalf;
+            float ndc_y = (1.0f - 2.0f * (y + 0.5f) * invH) * tanHalf;
+            Vec3 rd = vec3_norm(vec3_add(vec3_add(vec3_scale(svec, ndc_x),
+                                                  vec3_scale(uvec, ndc_y)),
+                                         forward));
+            float t = 0.0f;
+            bool hit = false;
+            for (int i = 0; i < 64; i++) {
+                Vec3 p = vec3_add(camPos, vec3_scale(rd, t));
+                float d = sdSceneMulti(sdfObjs.data(), objCount, p);
+                if (d < 0.003f) { hit = true; break; }
+                t += d * 0.65f;
+                if (t > 20.0f) break;
+            }
+            if (hit) out[(size_t)y * rw + x] = 0xFFAAAAAA;
+        }
+    }
+}
+
+// Result comparison in meshPathRenderFrame: background const kBG = 0xFF1a1a2e;
+// meshOn = (a & 0x00FFFFFF) != 0 (GL raster is bright gray vs black clear),
+// marchOn = b != kBG. silhouetteDiff / n must be <= 5.0% to PASS.
+
+================================================================================
+15. PROFILER + PERFORMANCE TIMING
+    src/runtime/xfawa_winrt.cpp:874-988
+================================================================================
+struct XRProfiler {
+    double frameTimeMs = 0;
+    double cpuRenderMs = 0;
+    double frustumCullMs = 0;
+    double sdfBuildMs = 0;
+    double tileRenderMs = 0;
+    double compositingMs = 0;
+    double gdiPaintMs = 0;
+    double backendMs = 0;
+    // P6 mesh main path stats
+    double meshRenderMs = 0;   // per-frame chunk cull + GL raster + readback
+    double meshExtractMs = 0;  // one-time chunked extraction (accumulated once)
+    int chunksTotal = 0;       // chunks extracted (latest)
+    int chunksVisible = 0;     // accumulated per frame
+    long long trisTotal = 0;   // triangles extracted (latest)
+    long long trisDrawn = 0;   // accumulated per frame
+
+    long long totalRays = 0;
+    long long totalSteps = 0;
+    long long maxSteps = 0;
+    long long totalSDFCalls = 0;
+    long long totalNormalSDFs = 0;
+    long long totalClosestSearches = 0;
+    long long totalHits = 0;
+
+    int objectsTotal = 0;
+    int objectsVisible = 0;
+    int frameCount = 0;
+
+    void reset() {
+        frameTimeMs = cpuRenderMs = frustumCullMs = sdfBuildMs = 0;
+        tileRenderMs = compositingMs = gdiPaintMs = backendMs = 0;
+        meshRenderMs = meshExtractMs = 0;
+        totalRays = totalSteps = maxSteps = totalSDFCalls = 0;
+        totalNormalSDFs = totalClosestSearches = totalHits = 0;
+        objectsTotal = objectsVisible = 0;
+        chunksTotal = chunksVisible = 0;
+        trisTotal = trisDrawn = 0;
+        frameCount = 0;
+    }
+
+    void accumulate(const XRProfiler& o) {
+        frameTimeMs += o.frameTimeMs; cpuRenderMs += o.cpuRenderMs;
+        frustumCullMs += o.frustumCullMs; sdfBuildMs += o.sdfBuildMs;
+        tileRenderMs += o.tileRenderMs; compositingMs += o.compositingMs;
+        gdiPaintMs += o.gdiPaintMs; backendMs += o.backendMs;
+        meshRenderMs += o.meshRenderMs; meshExtractMs += o.meshExtractMs;
+        totalRays += o.totalRays; totalSteps += o.totalSteps;
+        if (o.maxSteps > maxSteps) maxSteps = o.maxSteps;
+        totalSDFCalls += o.totalSDFCalls; totalNormalSDFs += o.totalNormalSDFs;
+        totalClosestSearches += o.totalClosestSearches; totalHits += o.totalHits;
+        objectsTotal += o.objectsTotal; objectsVisible += o.objectsVisible;
+        chunksTotal = o.chunksTotal; trisTotal = o.trisTotal;
+        chunksVisible += o.chunksVisible; trisDrawn += o.trisDrawn;
+        frameCount += o.frameCount;
+    }
+
+    void printReport() const {
+        if (frameCount == 0) return;
+        double n = (double)frameCount;
+        const char* hdr = "\n========== xfawaPL Profiler Report ==========\n";
+        char buf[4096]; int o = 0;
+        o += snprintf(buf+o, sizeof(buf)-o, hdr);
+        o += snprintf(buf+o, sizeof(buf)-o, "Frames: %d\n", frameCount);
+        o += snprintf(buf+o, sizeof(buf)-o, "\n--- Timing (ms/frame avg) ---\n");
+        o += snprintf(buf+o, sizeof(buf)-o, "  Frame Total:      %8.3f ms  (%6.1f FPS)\n", frameTimeMs/n, 1000.0/(frameTimeMs/n));
+        o += snprintf(buf+o, sizeof(buf)-o, "  CPU Render:       %8.3f ms  (%5.1f%%)\n", cpuRenderMs/n, cpuRenderMs/frameTimeMs*100);
+        o += snprintf(buf+o, sizeof(buf)-o, "    Frustum Cull:   %8.3f ms  (%5.1f%%)\n", frustumCullMs/n, frustumCullMs/cpuRenderMs*100);
+        o += snprintf(buf+o, sizeof(buf)-o, "    SDF Build:      %8.3f ms  (%5.1f%%)\n", sdfBuildMs/n, sdfBuildMs/cpuRenderMs*100);
+        o += snprintf(buf+o, sizeof(buf)-o, "    Tile Render:    %8.3f ms  (%5.1f%%)\n", tileRenderMs/n, tileRenderMs/cpuRenderMs*100);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Compositing:      %8.3f ms  (%5.1f%%)\n", compositingMs/n, compositingMs/frameTimeMs*100);
+        o += snprintf(buf+o, sizeof(buf)-o, "  GDI Paint:        %8.3f ms  (%5.1f%%)\n", gdiPaintMs/n, gdiPaintMs/frameTimeMs*100);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Backend (GL):     %8.3f ms  (%5.1f%%)\n", backendMs/n, backendMs/frameTimeMs*100);
+        o += snprintf(buf+o, sizeof(buf)-o, "\n--- Ray March Stats (per frame avg) ---\n");
+        o += snprintf(buf+o, sizeof(buf)-o, "  Total Rays:       %8.0f\n", totalRays/n);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Total Hits:       %8.0f  (%5.1f%%)\n", totalHits/n, (double)totalHits/totalRays*100);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Total Steps:      %8.0f\n", totalSteps/n);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Max Steps:        %8lld\n", maxSteps);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Avg Steps/Ray:    %8.1f\n", (double)totalSteps/totalRays);
+        o += snprintf(buf+o, sizeof(buf)-o, "  SDF Calls:        %8.0f  (%.1f per ray)\n", totalSDFCalls/n, (double)totalSDFCalls/totalRays);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Normal SDFs:      %8.0f  (%.1f per hit)\n", totalNormalSDFs/n, (double)totalNormalSDFs/totalHits);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Closest Searches: %8.0f\n", totalClosestSearches/n);
+        o += snprintf(buf+o, sizeof(buf)-o, "\n--- Frustum Culling ---\n");
+        o += snprintf(buf+o, sizeof(buf)-o, "  Objects Total:    %8d\n", objectsTotal/frameCount);
+        o += snprintf(buf+o, sizeof(buf)-o, "  Objects Visible:  %8d  (%5.1f%%)\n", objectsVisible/frameCount, (double)objectsVisible/objectsTotal*100);
+        if (chunksTotal > 0) {
+            o += snprintf(buf+o, sizeof(buf)-o, "\n--- P6 Mesh Path ---\n");
+            o += snprintf(buf+o, sizeof(buf)-o, "  Mesh Render:      %8.3f ms  (%5.1f%%)\n", meshRenderMs/n, meshRenderMs/frameTimeMs*100);
+            o += snprintf(buf+o, sizeof(buf)-o, "  Mesh Extract(once): %.1f ms\n", meshExtractMs);
+            o += snprintf(buf+o, sizeof(buf)-o, "  Chunks Total:     %8d\n", chunksTotal);
+            o += snprintf(buf+o, sizeof(buf)-o, "  Chunks Visible:   %8d  (%5.1f%%)\n", chunksVisible/frameCount, (double)chunksVisible/chunksTotal/frameCount*100);
+            o += snprintf(buf+o, sizeof(buf)-o, "  Tris Total:       %8lld\n", trisTotal);
+            o += snprintf(buf+o, sizeof(buf)-o, "  Tris Drawn:       %8.0f\n", (double)trisDrawn/n);
+        }
+        o += snprintf(buf+o, sizeof(buf)-o, "=============================================\n\n");
+        if (!g_xrLogEnabled) return;
+        printf("%s", buf);
+        fflush(stdout);
+        // Also write to file
+        const char* profPath = "profiler_report.txt";
+        FILE* f = fopen(profPath, "a");
+        if (f) { fwrite(buf, 1, o, f); fclose(f); }
+    }
+};
+
+static XRProfiler g_profiler;
+static XRProfiler g_frameProfile;
+
+static LARGE_INTEGER g_qpcFreq;
+static bool g_qpcInit = false;
+
+__forceinline static double qpcMs(LARGE_INTEGER start, LARGE_INTEGER end) {
+    if (!g_qpcInit) { QueryPerformanceFrequency(&g_qpcFreq); g_qpcInit = true; }
+    return (double)(end.QuadPart - start.QuadPart) / g_qpcFreq.QuadPart * 1000.0;
+}
+
+// Backend-agnostic renderer (IRenderBackend)
+static OpenGLBackend  g_glBackend;    // Display backend (OpenGL)
+static CPUBackend     g_cpuBackend;   // Compute backend (CPU Reference)
+#if XR_HAS_OPENCL
+static OpenCLBackend  g_clBackend;    // Compute backend (OpenCL)
+#endif
+static IRenderBackend* g_activeCompute  = &g_cpuBackend;  // Active compute backend
+static IRenderBackend* g_activeDisplay  = &g_glBackend;   // Active display backend
+
+================================================================================
+16. MEASURED PERFORMANCE / STRESS STATISTICS
+================================================================================
+
+Build environment
+  MSBuild: D:\Microsoft Visual Studio\MSBuild\Current\Bin\MSBuild.exe
+  Command: & MSBuild.exe build\xfawac.sln -t:Build -p:Configuration=Release -m -v:minimal
+  Compile times: stress_4096 build ~6.9-10.9s; stress_128 (65536 objects) ~186-188s.
+  Extract profile instrumentation: XFAWA_PROFILE_EXTRACT=1 (prints [ExtractProfile]).
+
+Root cause notes
+  (a) "Frame Total" looked ~3.7s/frame before the bench fix. The chunked DC
+      extraction runs exactly ONCE per sdfModel.version change (a static stress
+      scene bumps version once). The misleading huge frame averages came from
+      the benchmark close-window block re-accumulating the same g_frameProfile
+      (which still held the 64s extraction cost) on every queued WM_PAINT
+      re-entry: 64170 -> 128340 -> 192510 ms. Fixed with g_benchClosed guard +
+      g_frameProfile.reset() after the final accumulate. Steady-state frames are
+      ~6 ms total even at 65536 boxes.
+  (b) Interactive (async) hang at stress_128 before 方案D hardening. The
+      interactive branch (meshPathRenderFrame) had two blockers: (1) while the
+      background extraction was pending, the frame fell through to the legacy
+      march fallback over the whole scene (65,536 boxes = ~65k prims), blocking
+      WM_PAINT for >20 s; (2) meshPathRequestExtract re-flagged pending and
+      notified the worker EVERY frame while the published cache was stale, so
+      immediately after the worker published it would re-extract the identical
+      snapshot again (a ~13 s repeat loop starving the render thread).
+      Fixes: g_meshPathPending guard skips the march fallback during background
+      extraction (WM_PAINT stays lightweight); meshPathRequestExtract only kicks
+      off new work when the snapshot version actually changed. Verified below:
+      exactly one "[MeshPath] extraction:" line per run, and low CPU delta after
+      publication (mesh path active, no re-extraction).
+
+Verified log data
+
+  (1) stress_4096 (4096 boxes; sync selftest, XFAWA_MESH=1 XFAWA_MESH_SELFTEST=1
+      XFAWA_BENCH_FRAMES=2)
+      source: %TEMP%\opencode\planD_verify_selftest2.log
+      [MeshPath] extraction: 18 chunks, 5984 tris, 834.6 ms   (ran once)
+      [ExtractProfile] total=834.6ms buildField=1511.1ms cellVertex=1439.4ms
+                       topology=2.4ms orient=0.1ms dedup=2.5ms
+      [ExtractProfile] evalCalls=112689 (corner=68229 grad=7410*6=44460)
+                       primIter=105409518 fullEval=12100997
+      [ExtractProfile] edgeTests=187758 crossingEdges=3952 cacheLookups=759294
+                       cacheHits=571536 (75.3%) crossingCells=3458 vertices=3458
+                       triangles=5984
+      [MeshSelftest] cam=(16.0,12.0,54.0) yaw=0 pitch=-20 fov=70 camActive=1
+                     meshLit=4308 marchLit=0  silhouetteDiff=4308/36480 (11.81%)
+      [MeshSelftest] FAIL (tolerance 5.0%)
+      Profiler (2 frames): Mesh Render 5.792ms, Mesh Extract(once) 834.6ms,
+        Chunks Total 18, Chunks Visible 9 (50.0%), Tris Total 5984, Tris Drawn 2992
+      Note: extraction dropped from 3565.8 ms (old single-threaded loop) to
+      834.6 ms with the multithreaded job pool. meshLit=4308 and 11.81% FAIL are
+      bit-identical to the pre-方案D baseline (same world file, same camera), so
+      the refactor did not change mesh output.
+
+  (2) stress_4096 (4096 boxes; async interactive, XFAWA_MESH=1, no bench)
+      source: %TEMP%\opencode\planD_4096_async.log
+      [MeshPath] extraction: 18 chunks, 5984 tris, 806.1 ms   (background worker)
+      [ExtractProfile] evalCalls=112689, edgeTests=187758, crossingEdges=3952,
+                       cacheHits=571536 (75.3%), triangles=5984  (identical counts)
+
+  (3) stress_128 (65536 boxes; XFAWA_MESH=1 XFAWA_BENCH_FRAMES=20, sync baseline)
+      source: %TEMP%\stress128_final.log, %TEMP%\stress128_probe.log
+      [MeshPath] extraction: 162 chunks, 79424 tris, 65298.6 ms (ran once, 65.3 s)
+      Profiler (20 frames):
+        Frame Total     3330.8 ms avg   (0.3 FPS)
+        Compositing        1.82 ms
+        Backend (GL)      13.66 ms
+      Steady-state frame (frame 3, probe instrumentation):
+        Mesh path (cull+GL+readback)  2.46 ms
+        Backend (GL)                  2.38 ms
+        Composite                     0.79 ms
+        Frame Total                   6.13 ms
+      => per-frame work at 65536 boxes is ~6 ms; the one-time 65.3 s extraction
+         dominates only the very first frame. Re-extraction does NOT happen per
+         frame (single "[MeshPath] extraction:" line in the whole log).
+
+  (4) stress_128 (65536 boxes; async interactive, XFAWA_MESH=1, no bench)
+      source: %TEMP%\opencode\planD_128_steady.log, planD_128_close5.log
+      [MeshPath] extraction: 162 chunks, 79424 tris, 13439.8 ms (background worker)
+      [MeshPath] extraction: 162 chunks, 79424 tris, 13966.6 ms (second run)
+      => same 162 chunks / 79424 tris as the sync baseline (bit-identical world),
+         but extraction is 65.3 s -> 13.4-14.0 s via the multithreaded pool, and
+         it runs off the render thread so the window stays responsive.
+      Post-publication CPU delta over 3 s = 1 s (mesh path active, NO
+      re-extraction loop). WM_CLOSE -> process exit code 0 in ~0.3 s (worker
+      joined cleanly via meshPathShutdownExtract / atexit).
+
+  (5) Async close sanity (both worlds; WM_CLOSE after publication)
+      sources: %TEMP%\opencode\planD_128_close5.log (13966.6 ms extraction),
+               %TEMP%\opencode\planD_4096_close.log (850.0 ms extraction)
+      Both stress_128 and stress_4096 exit with code 0 ~0.3 s after WM_CLOSE
+      (no hang, no leaked thread).
+
+  (6) P6 mesh selftest (examples/minecraft_world_p6.xf; XFAWA_MESH_SELFTEST=1)
+      source: %TEMP%\p6_selftest.log
+      [MeshSelftest] cam=(0.0,1.6,5.0) yaw=180 pitch=0 fov=75 camActive=0
+                    meshLit=8127 marchLit=8552 silhouetteDiff=... (4.15%)
+      [MeshSelftest] PASS (tolerance 5.0%)
+
+  (7) Camera sweep FAIL cases (pre-existing march-reference artifact)
+      Sweep runs over many (yaw,pitch) combos report FAIL only where the march
+      reference itself drops to marchLit=0 at extreme accumulated yaw (the
+      reference ray-casting loop's handling of the scene camera near grazing
+      angles). This is a march-reference quirk, not a mesh raster regression;
+      the mesh side still rasterizes the visible chunks there. The stress_4096
+      selftest FAIL (11.81%, marchLit=0 at camActive=1) is the same artifact
+      class and is bit-identical to the pre-方案D baseline.
+
+Interpretation
+  - Extraction cost scales with object count (4096->0.8 s, 16384->14.7 s,
+    65536->65.3 s single-threaded), but the multithreaded job pool cuts it by
+    ~4.3x at 4096 (3565.8 -> 834.6 ms) and ~4.8x at 65536 (65.3 -> 13.4 s);
+    paid once per version change either way.
+  - Async mode moves that one-time cost off the render thread; frames before
+    publication are skipped (pending guard) instead of running the expensive
+    march fallback, so the UI thread never blocks even at 65536 boxes.
+  - Steady-frame cost at 65536 is ~6 ms (mesh raster 2.5 ms + backend 2.4 ms +
+    composite 0.8 ms), so the P6 mesh main path is interactive even at extreme
+    scene sizes once extraction has completed.
+  - Chunk count grows sub-linearly with objects due to the spatial hash grid
+    culling degenerate AABBs (16384->50 chunks, 65536->162 chunks).
+  - Sync (bench/selftest) and async paths produce identical mesh output
+    (same chunk/tris counts, identical selftest numbers), so the background
+    worker did not change extraction semantics.
+
+================================================================================
+END OF renderer_debug_context.txt
+================================================================================

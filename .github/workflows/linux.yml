@@ -1,0 +1,87 @@
+name: linux-build
+
+# Linux build of the compiler: console-language support (basic syntax).
+# Windowed programs are Windows-only for now (xraphics is a Win32 DLL).
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Checkout compiler
+        uses: actions/checkout@v4
+
+      - name: Checkout LLVM fork (self-built, patched)
+        uses: actions/checkout@v4
+        with:
+          repository: xfawa543/xfawa-llvm-project
+          path: llvm-project
+          fetch-depth: 1
+
+      - name: Record LLVM fork revision
+        id: llvmsha
+        run: echo "sha=$(git -C llvm-project rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache LLVM build
+        uses: actions/cache@v4
+        with:
+          path: llvm-build
+          key: llvm-linux-x64-${{ steps.llvmsha.outputs.sha }}
+
+      - name: Configure LLVM (minimal: llvm only, X86, static)
+        if: steps.cache-llvm.outputs.cache-hit != 'true'
+        run: |
+          cmake -S llvm-project/llvm -B llvm-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_ENABLE_PROJECTS="" \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_DOCS=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_ENABLE_ASSERTIONS=OFF
+
+      - name: Build LLVM (only the components the compiler links)
+        if: steps.cache-llvm.outputs.cache-hit != 'true'
+        run: |
+          cmake --build llvm-build -j"$(nproc)" --target \
+            LLVMSupport LLVMCore LLVMX86Info LLVMX86AsmParser \
+            LLVMX86CodeGen LLVMAnalysis LLVMPasses LLVMTransformUtils LLVMScalarOpts
+
+      - name: Configure compiler
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_DIR="${{ github.workspace }}/llvm-build/lib/cmake/llvm"
+
+      - name: Build compiler
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Smoke test (console language)
+        run: |
+          cat > hello.xf <<'EOF'
+          #hello {
+              fn main() {
+                  print("hello from xfawa on linux")
+                  print(42)
+                  print(1.5 * 2)
+                  auto name = "ok"
+                  print(name)
+              }
+          }
+          EOF
+          ./build/xfawac hello.xf -o hello
+          ./hello
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xfawac-linux-x64
+          path: |
+            build/xfawac
+            build/internal/xruntime.a
+          if-no-files-found: error

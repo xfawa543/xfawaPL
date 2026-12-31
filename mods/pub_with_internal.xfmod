@@ -1,0 +1,11 @@
+#pub_with_internal {
+    fn main() {
+        fn pub:publicFunc() {
+            print("public function")
+        }
+        
+        fn helper() {
+            print("internal helper")
+        }
+    }
+}

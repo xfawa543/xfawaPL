@@ -1,0 +1,38 @@
+# xfawac Compiler Configuration File / xfawac 编译器配置文件
+
+# debug_info / 调试信息
+debug_info=false
+
+# warnings / 警告
+warnings=true
+
+# emit_ll / 输出LLVM IR
+emit_ll=false
+
+# emit_asm / 输出汇编代码
+emit_asm=false
+
+# show_warning_types / 显示警告类型
+show_warning_types=true
+
+# xraphics_log / Xraphics 日志输出 (true=输出日志, false=不输出日志, 默认为 false)
+# xraphics_log / Xraphics log output (true=output logs, false=no output, default false)
+xraphics_log=false
+
+# optimization_level / 优化等级 (O0, O1, O2, O3)
+# O0 - 关闭优化，用于调试 / Disable optimization, for debugging
+# O1 - 基础优化 / Basic optimization
+# O2 - 标准优化（推荐）/ Standard optimization (recommended)
+# O3 - 激进优化 / Aggressive optimization
+optimization_level=O2
+
+# log_language / 日志语言 (en, zh)
+log_language=zh
+
+# output_dir / 输出目录
+output_dir=bin
+
+# intermediate_dir / 中间文件目录
+intermediate_dir=build
+
+

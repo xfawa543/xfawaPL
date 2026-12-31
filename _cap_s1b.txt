@@ -1,0 +1,3 @@
+[OpenGLBackend] pf=7 desc=83 flags=0x00008225 generic=0 genAccel=0 supportGdi=0 dbuf=1
+[OpenGLBackend] GL_RENDERER=Intel(R) HD Graphics 5500 GL_VERSION=4.4.0 - Build 20.19.15.5126 GL_VENDOR=Intel
+[MeshPath] extraction #1 (FIRST): 162 chunks (243 jobs/4 workers, grid 9x3x9 of 16x4x16 cells, world 129x5x129), 1492992 tris, 762.9 ms

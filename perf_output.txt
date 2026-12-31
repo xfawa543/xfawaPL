@@ -1,0 +1,6 @@
+=== xfawaPL Performance Benchmark ===
+Version: 1.0.0-a.18
+Rendering: CPU SDF Ray Marching + OpenGL Backend
+Architecture: IRendererBackend -> OpenGLBackend
+Features: Frustum Culling, Bounding Sphere, Forceinline
+Starting benchmark...

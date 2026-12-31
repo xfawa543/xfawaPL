@@ -1,0 +1,47 @@
+// xfw library file example - Math utility library
+// File extension: .xfw
+
+#[meta] {
+    author: xfawa
+    version: 1.0.0
+    description: "Math utility library for xfawaPL"
+    license: MIT
+    library: math_utils
+}
+
+#math_utils {
+    // Exported function: calculate square
+    fn math:square(int x) {
+        return x * x
+    }
+    
+    // Exported function: calculate cube
+    fn math:cube(int x) {
+        return x * x * x
+    }
+    
+    // Exported function: calculate absolute value
+    fn math:abs(int x) {
+        if x < 0 {
+            return 0 - x
+        }
+        return x
+    }
+    
+    // Exported function: calculate max
+    fn math:max(int a, int b) {
+        if a > b {
+            return a
+        }
+        return b
+    }
+    
+    // Exported function: calculate min
+    fn math:min(int a, int b) {
+        if a < b {
+            return a
+        }
+        return b
+    }
+}
+

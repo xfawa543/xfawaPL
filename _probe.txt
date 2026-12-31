@@ -1,0 +1,42 @@
+[OpenGLBackend] pf=7 desc=83 flags=0x00008225 generic=0 genAccel=0 supportGdi=0 dbuf=1
+[OpenGLBackend] GL_RENDERER=Intel(R) HD Graphics 5500 GL_VERSION=4.4.0 - Build 20.19.15.5126 GL_VENDOR=Intel
+[OpenGLBackend] XFAWA_NO_VSYNC: proc=1 swapInterval(0)=1
+[MeshPath] extraction #1 (FIRST): 8 chunks (28 jobs/4 workers, grid 2x7x2 of 16x4x16 cells, world 24x24x24), 636 tris, 24.2 ms
+
+========== xfawaPL Profiler Report ==========
+Frames: 3
+
+--- Timing (ms/frame avg) ---
+  Frame Total:       219.886 ms  (   4.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         2.813 ms  (  1.3%)
+  GDI Paint:           0.133 ms  (  0.1%)
+  Backend (GL):       35.771 ms  ( 16.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+
+--- P6 Mesh Path ---
+  Mesh Render:       102.598 ms  ( 46.7%)
+  Mesh Extract(once): 24.2 ms
+  Chunks Total:            8
+  Chunks Visible:          5  ( 66.7%)
+  Tris Total:            636
+  Tris Drawn:            424
+=============================================
+
+[Bench] captured 3 frames, exiting.

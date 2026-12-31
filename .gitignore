@@ -1,0 +1,45 @@
+# Build artifacts
+build/
+bin/
+*.exe
+*.obj
+*.lib
+*.pdb
+*.ilk
+
+# Test outputs
+test_results/*.exe
+test_results/*.obj
+test_results/*.pdb
+test_results/*.log
+
+# Runtime/debug logs (regenerated each test run)
+animation_debug.log
+button_create_debug.log
+canvas3d_debug.log
+xss_parse_debug.log
+*.log
+
+# Archive folder (moved junk/intermediate files)
+_archive/
+
+# IDE files
+.vscode/
+.trae/
+.vs/
+
+# LLVM build
+llvm-build/
+cmake-build/
+
+# Temporary files
+*.tmp
+*.bak
+frame_*.ppm
+*.mp4
+
+# Test results - never commit (workspace scratch)
+test_results/
+
+# Compiler-emitted LLVM IR test debris
+*.ll

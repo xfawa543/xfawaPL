@@ -1,0 +1,33 @@
+#random {
+    fn main() {
+        "rnd" => "rnd"
+    }
+    
+    @add {
+        name: random
+        syntax: random <min>% <max>% { <action> }
+        logic: {
+            int _rnd_val = rnd(<min>, <max>)
+            <action>
+        }
+    }
+    
+    @add {
+        name: chance
+        syntax: chance <percent>% { <action> }
+        logic: {
+            int _chance_val = rnd(1, 100)
+            if _chance_val <= <percent> {
+                <action>
+            }
+        }
+    }
+    
+    @add {
+        name: pick
+        syntax: pick <array> { <var> }
+        logic: {
+            int <var> = rnd(<array>)
+        }
+    }
+}

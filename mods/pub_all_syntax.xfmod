@@ -1,0 +1,40 @@
+#pub_all_syntax {
+    fn main() {
+        fn pub:test_print() {
+            print("print test")
+        }
+        
+        fn pub:test_if() {
+            a = 10
+            if a > 5 {
+                print("a > 5")
+            }
+            else {
+                print("a <= 5")
+            }
+        }
+        
+        fn pub:test_while() {
+            i = 0
+            while (i < 3) {
+                print(i)
+                i = i + 1
+            }
+        }
+        
+        fn pub:test_operators() {
+            a = 10 + 5
+            b = a * 2
+            c = b - 5
+            print(c)
+        }
+        
+        fn pub:test_internal() {
+            helper()
+        }
+        
+        fn helper() {
+            print("internal helper")
+        }
+    }
+}

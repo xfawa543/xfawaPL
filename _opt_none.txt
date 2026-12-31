@@ -1,0 +1,425 @@
+[OpenGLBackend] pf=7 desc=83 flags=0x00008225 generic=0 genAccel=0 supportGdi=0 dbuf=1
+[OpenGLBackend] GL_RENDERER=Intel(R) HD Graphics 5500 GL_VERSION=4.4.0 - Build 20.19.15.5126 GL_VENDOR=Intel
+[OpenGLBackend] XFAWA_NO_VSYNC: proc=1 swapInterval(0)=1
+[Frame] seq=0 total=355.004 gap=11.751 be=295.071 meshR=0.000 sky=0.000 upd=0.000 cmp=5.896 gdi=0.000 preUp=35.172 quad=3.626 flush=16.144 swap=240.071 aa=0.000 resolve=0.000
+[MeshPath] extraction #1 (FIRST): 8 chunks (28 jobs/4 workers, grid 2x7x2 of 16x4x16 cells, world 24x24x24), 636 tris, 18.6 ms
+[Frame] seq=0 total=143.050 gap=115.037 be=0.000 meshR=15.155 sky=4.339 upd=0.001 cmp=0.000 gdi=0.356 preUp=0.000 quad=0.000 flush=0.000 swap=0.000 aa=0.000 resolve=0.000
+[Frame] seq=0 total=26.802 gap=6.929 be=14.650 meshR=0.211 sky=4.852 upd=0.000 cmp=0.000 gdi=0.085 preUp=4.015 quad=0.169 flush=1.046 swap=9.404 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.597 gap=11.550 be=4.650 meshR=0.164 sky=5.081 upd=0.000 cmp=0.000 gdi=0.096 preUp=0.198 quad=0.053 flush=0.034 swap=4.358 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.317 gap=9.753 be=7.446 meshR=0.316 sky=3.560 upd=0.000 cmp=0.000 gdi=0.176 preUp=0.249 quad=0.089 flush=0.346 swap=6.751 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.334 gap=5.094 be=11.797 meshR=0.351 sky=3.923 upd=0.000 cmp=0.000 gdi=0.085 preUp=0.270 quad=0.068 flush=0.043 swap=11.413 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.166 gap=10.402 be=5.641 meshR=0.165 sky=3.821 upd=0.000 cmp=0.000 gdi=0.083 preUp=0.159 quad=0.057 flush=0.032 swap=5.386 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.708 gap=4.289 be=12.901 meshR=0.114 sky=3.264 upd=0.000 cmp=0.000 gdi=0.107 preUp=0.183 quad=0.058 flush=0.045 swap=12.598 aa=0.000 resolve=0.000
+[Frame] seq=0 total=23.840 gap=8.440 be=10.086 meshR=0.121 sky=5.040 upd=0.000 cmp=0.000 gdi=0.118 preUp=0.315 quad=0.107 flush=0.271 swap=9.376 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.946 gap=4.586 be=10.993 meshR=0.163 sky=5.034 upd=0.000 cmp=0.000 gdi=0.101 preUp=0.272 quad=0.077 flush=0.058 swap=10.582 aa=0.000 resolve=0.000
+
+========== xfawaPL Profiler Report ==========
+Frames: 10
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        67.476 ms  (  14.8 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.590 ms  (  0.9%)
+  GDI Paint:           0.121 ms  (  0.2%)
+  Backend (GL):       37.324 ms  ( 55.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+
+--- P6 Mesh Path ---
+  Mesh Render:         2.117 ms  (  3.1%)
+  Mesh Extract(once): 18.6 ms
+  Chunks Total:            8
+  Chunks Visible:          7  ( 90.0%)
+  Tris Total:            636
+  Tris Drawn:            572
+
+--- Frame Stage Breakdown (avg over 10 frames, 100.0% = of frame) ---
+  Scene Update:        0.000 ms
+  RebuildAccel:        0.745 ms  [1 frames]
+  March Fallback:      4.234 ms
+  Canvas Render:       0.000 ms
+  Mesh Cull/Raster:    0.002 ms  (  0.0%)
+  Mesh Upload:         1.375 ms  (  2.0%)  [8 uploads]
+  Mesh Draw:           1.676 ms  (  2.5%)
+  Mesh Readback:       0.123 ms  (  0.2%)  [9 sync]
+  Mesh Sky Fill:       3.891 ms  (  5.8%)
+  Mesh Blit:           0.000 ms  (  0.0%)
+  Mesh FSR EASU:       0.000 ms  (  0.0%)
+  Mesh FSR RCAS:       0.000 ms  (  0.0%)
+  Compositing:         0.590 ms  (  0.9%)
+  GDI Paint:           0.121 ms  (  0.2%)
+  Present Upload:      4.083 ms  (  6.1%)
+  Present Draw/Swap:  33.227 ms  ( 49.2%)
+    - Quad draw:       0.430 ms
+    - glFlush:         1.802 ms
+    - SwapBuffers:    30.994 ms
+    - glClear:         0.000 ms
+    - AA Passes:       0.000 ms  (T6 present)
+    - MSAA Resolve:    0.000 ms  (T6)
+  Other (overhead):   21.300 ms
+  Max frame:         355.004 ms   max mesh render:   18.277 ms   max backend:  295.071 ms
+  Extraction:       18.6 ms over 1 frame(s)
+  Steady-state mesh frame (no extract/upload):   22.089 ms  = 45.3 FPS
+  Rebuild frames: 1 | GPU mesh uploads: 8 | glReadPixels syncs: 9 | mesh-active frames: 9/10
+=============================================
+
+[Frame] seq=0 total=22.754 gap=9.304 be=9.690 meshR=0.110 sky=3.482 upd=0.000 cmp=0.000 gdi=0.128 preUp=0.514 quad=0.088 flush=0.039 swap=9.039 aa=0.000 resolve=0.000
+[Frame] seq=0 total=18.546 gap=11.177 be=3.785 meshR=0.149 sky=3.298 upd=0.000 cmp=0.000 gdi=0.085 preUp=0.212 quad=0.071 flush=0.046 swap=3.447 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.855 gap=10.587 be=6.717 meshR=0.334 sky=4.050 upd=0.000 cmp=0.000 gdi=0.127 preUp=0.614 quad=0.105 flush=0.058 swap=5.929 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.793 gap=10.942 be=5.530 meshR=0.161 sky=5.002 upd=0.000 cmp=0.000 gdi=0.101 preUp=0.173 quad=0.062 flush=0.062 swap=5.225 aa=0.000 resolve=0.000
+[Frame] seq=0 total=24.021 gap=7.656 be=11.663 meshR=0.103 sky=4.460 upd=0.000 cmp=0.000 gdi=0.108 preUp=0.575 quad=0.126 flush=0.281 swap=10.674 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.333 gap=12.044 be=3.682 meshR=0.209 sky=5.166 upd=0.000 cmp=0.000 gdi=0.102 preUp=0.163 quad=0.057 flush=0.035 swap=3.419 aa=0.000 resolve=0.000
+[Frame] seq=0 total=22.259 gap=11.530 be=6.599 meshR=0.231 sky=3.727 upd=0.001 cmp=0.000 gdi=0.116 preUp=0.270 quad=0.082 flush=0.060 swap=6.177 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.048 gap=7.312 be=6.744 meshR=2.716 sky=4.124 upd=0.000 cmp=0.000 gdi=0.082 preUp=0.265 quad=0.079 flush=0.052 swap=6.341 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.798 gap=9.731 be=4.892 meshR=0.113 sky=6.917 upd=0.001 cmp=0.000 gdi=0.104 preUp=0.441 quad=0.356 flush=0.059 swap=4.026 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.616 gap=5.467 be=11.093 meshR=0.116 sky=3.639 upd=0.001 cmp=0.000 gdi=0.262 preUp=0.279 quad=0.083 flush=0.067 swap=10.655 aa=0.000 resolve=0.000
+
+========== xfawaPL Profiler Report ==========
+Frames: 20
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        44.539 ms  (  22.5 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.295 ms  (  0.7%)
+  GDI Paint:           0.121 ms  (  0.3%)
+  Backend (GL):       22.182 ms  ( 49.8%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+
+--- P6 Mesh Path ---
+  Mesh Render:         1.342 ms  (  3.0%)
+  Mesh Extract(once): 18.6 ms
+  Chunks Total:            8
+  Chunks Visible:          7  ( 95.0%)
+  Tris Total:            636
+  Tris Drawn:            604
+
+--- Frame Stage Breakdown (avg over 20 frames, 100.0% = of frame) ---
+  Scene Update:        0.000 ms
+  RebuildAccel:        0.373 ms  [1 frames]
+  March Fallback:      2.117 ms
+  Canvas Render:       0.000 ms
+  Mesh Cull/Raster:    0.002 ms  (  0.0%)
+  Mesh Upload:         0.687 ms  (  1.5%)  [8 uploads]
+  Mesh Draw:           1.050 ms  (  2.4%)
+  Mesh Readback:       0.091 ms  (  0.2%)  [19 sync]
+  Mesh Sky Fill:       4.139 ms  (  9.3%)
+  Mesh Blit:           0.000 ms  (  0.0%)
+  Mesh FSR EASU:       0.000 ms  (  0.0%)
+  Mesh FSR RCAS:       0.000 ms  (  0.0%)
+  Compositing:         0.295 ms  (  0.7%)
+  GDI Paint:           0.121 ms  (  0.3%)
+  Present Upload:      2.217 ms  (  5.0%)
+  Present Draw/Swap:  19.954 ms  ( 44.8%)
+    - Quad draw:       0.271 ms
+    - glFlush:         0.939 ms
+    - SwapBuffers:    18.743 ms
+    - glClear:         0.000 ms
+    - AA Passes:       0.000 ms  (T6 present)
+    - MSAA Resolve:    0.000 ms  (T6)
+  Other (overhead):   17.632 ms
+  Max frame:         355.004 ms   max mesh render:   18.277 ms   max backend:  295.071 ms
+  Extraction:       18.6 ms over 1 frame(s)
+  Steady-state mesh frame (no extract/upload):   21.818 ms  = 45.8 FPS
+  Rebuild frames: 1 | GPU mesh uploads: 8 | glReadPixels syncs: 19 | mesh-active frames: 19/20
+=============================================
+
+[Frame] seq=0 total=21.568 gap=11.880 be=6.004 meshR=0.252 sky=3.289 upd=0.000 cmp=0.000 gdi=0.092 preUp=0.227 quad=0.085 flush=0.067 swap=5.620 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.347 gap=11.344 be=3.687 meshR=0.158 sky=5.001 upd=0.000 cmp=0.000 gdi=0.100 preUp=0.225 quad=0.067 flush=0.043 swap=3.343 aa=0.000 resolve=0.000
+[Frame] seq=0 total=26.259 gap=6.327 be=11.191 meshR=0.188 sky=8.336 upd=0.000 cmp=0.000 gdi=0.143 preUp=0.185 quad=0.056 flush=0.044 swap=10.903 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.526 gap=5.449 be=11.102 meshR=0.111 sky=4.727 upd=0.001 cmp=0.000 gdi=0.099 preUp=0.205 quad=0.068 flush=0.134 swap=10.687 aa=0.000 resolve=0.000
+[Frame] seq=0 total=23.142 gap=7.036 be=9.891 meshR=0.167 sky=5.912 upd=0.000 cmp=0.000 gdi=0.084 preUp=0.157 quad=0.054 flush=0.034 swap=9.638 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.789 gap=8.655 be=6.245 meshR=0.123 sky=6.606 upd=0.000 cmp=0.000 gdi=0.112 preUp=0.500 quad=0.107 flush=0.088 swap=5.545 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.230 gap=9.739 be=5.373 meshR=0.176 sky=4.757 upd=0.000 cmp=0.000 gdi=0.102 preUp=0.186 quad=0.068 flush=0.048 swap=5.061 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.009 gap=10.448 be=5.444 meshR=0.197 sky=3.751 upd=0.000 cmp=0.000 gdi=0.085 preUp=0.180 quad=0.060 flush=0.062 swap=5.134 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.833 gap=10.971 be=5.341 meshR=0.316 sky=5.041 upd=0.000 cmp=0.000 gdi=0.102 preUp=0.154 quad=0.053 flush=0.034 swap=5.092 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.597 gap=11.352 be=5.598 meshR=0.135 sky=3.364 upd=0.000 cmp=0.000 gdi=0.084 preUp=0.222 quad=0.062 flush=0.073 swap=5.232 aa=0.000 resolve=0.000
+
+========== xfawaPL Profiler Report ==========
+Frames: 30
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        36.936 ms  (  27.1 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.197 ms  (  0.5%)
+  GDI Paint:           0.114 ms  (  0.3%)
+  Backend (GL):       17.117 ms  ( 46.3%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+
+--- P6 Mesh Path ---
+  Mesh Render:         1.014 ms  (  2.7%)
+  Mesh Extract(once): 18.6 ms
+  Chunks Total:            8
+  Chunks Visible:          7  ( 96.7%)
+  Tris Total:            636
+  Tris Drawn:            615
+
+--- Frame Stage Breakdown (avg over 30 frames, 100.0% = of frame) ---
+  Scene Update:        0.000 ms
+  RebuildAccel:        0.249 ms  [1 frames]
+  March Fallback:      1.411 ms
+  Canvas Render:       0.000 ms
+  Mesh Cull/Raster:    0.002 ms  (  0.0%)
+  Mesh Upload:         0.458 ms  (  1.2%)  [8 uploads]
+  Mesh Draw:           0.761 ms  (  2.1%)
+  Mesh Readback:       0.082 ms  (  0.2%)  [29 sync]
+  Mesh Sky Fill:       4.452 ms  ( 12.1%)
+  Mesh Blit:           0.000 ms  (  0.0%)
+  Mesh FSR EASU:       0.000 ms  (  0.0%)
+  Mesh FSR RCAS:       0.000 ms  (  0.0%)
+  Compositing:         0.197 ms  (  0.5%)
+  GDI Paint:           0.114 ms  (  0.3%)
+  Present Upload:      1.553 ms  (  4.2%)
+  Present Draw/Swap:  15.555 ms  ( 42.1%)
+    - Quad draw:       0.203 ms
+    - glFlush:         0.647 ms
+    - SwapBuffers:    14.704 ms
+    - glClear:         0.000 ms
+    - AA Passes:       0.000 ms  (T6 present)
+    - MSAA Resolve:    0.000 ms  (T6)
+  Other (overhead):   16.554 ms
+  Max frame:         355.004 ms   max mesh render:   18.277 ms   max backend:  295.071 ms
+  Extraction:       18.6 ms over 1 frame(s)
+  Steady-state mesh frame (no extract/upload):   21.787 ms  = 45.9 FPS
+  Rebuild frames: 1 | GPU mesh uploads: 8 | glReadPixels syncs: 29 | mesh-active frames: 29/30
+=============================================
+
+[Frame] seq=0 total=19.656 gap=11.395 be=4.682 meshR=0.141 sky=3.296 upd=0.000 cmp=0.000 gdi=0.083 preUp=0.319 quad=0.057 flush=0.044 swap=4.251 aa=0.000 resolve=0.000
+[Frame] seq=0 total=23.062 gap=7.823 be=10.476 meshR=0.193 sky=4.303 upd=0.000 cmp=0.000 gdi=0.118 preUp=0.325 quad=0.103 flush=0.118 swap=9.927 aa=0.000 resolve=0.000
+[Frame] seq=0 total=19.879 gap=9.826 be=5.318 meshR=0.159 sky=4.408 upd=0.000 cmp=0.000 gdi=0.082 preUp=0.201 quad=0.056 flush=0.038 swap=5.013 aa=0.000 resolve=0.000
+[Frame] seq=0 total=22.926 gap=13.361 be=4.218 meshR=0.160 sky=4.992 upd=0.000 cmp=0.000 gdi=0.104 preUp=0.396 quad=0.085 flush=0.049 swap=3.681 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.924 gap=4.239 be=11.959 meshR=0.296 sky=4.241 upd=0.000 cmp=0.000 gdi=0.101 preUp=0.284 quad=0.066 flush=0.057 swap=11.548 aa=0.000 resolve=0.000
+[Frame] seq=0 total=22.781 gap=5.591 be=10.926 meshR=0.127 sky=5.986 upd=0.000 cmp=0.000 gdi=0.099 preUp=0.169 quad=0.053 flush=0.032 swap=10.667 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.900 gap=7.304 be=7.658 meshR=0.122 sky=6.644 upd=0.000 cmp=0.000 gdi=0.130 preUp=0.411 quad=0.111 flush=0.193 swap=6.932 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.338 gap=10.816 be=5.569 meshR=0.159 sky=3.629 upd=0.001 cmp=0.000 gdi=0.106 preUp=0.227 quad=0.070 flush=0.047 swap=5.214 aa=0.000 resolve=0.000
+[Frame] seq=0 total=21.954 gap=11.049 be=6.407 meshR=0.143 sky=4.129 upd=0.001 cmp=0.000 gdi=0.082 preUp=0.336 quad=0.120 flush=0.063 swap=5.878 aa=0.000 resolve=0.000
+[Frame] seq=0 total=20.156 gap=10.312 be=5.703 meshR=0.245 sky=3.741 upd=0.000 cmp=0.000 gdi=0.083 preUp=0.159 quad=0.053 flush=0.041 swap=5.442 aa=0.000 resolve=0.000
+
+========== xfawaPL Profiler Report ==========
+Frames: 40
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        33.042 ms  (  30.3 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.148 ms  (  0.4%)
+  GDI Paint:           0.110 ms  (  0.3%)
+  Backend (GL):       14.661 ms  ( 44.4%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+
+--- P6 Mesh Path ---
+  Mesh Render:         0.847 ms  (  2.6%)
+  Mesh Extract(once): 18.6 ms
+  Chunks Total:            8
+  Chunks Visible:          7  ( 97.5%)
+  Tris Total:            636
+  Tris Drawn:            620
+
+--- Frame Stage Breakdown (avg over 40 frames, 100.0% = of frame) ---
+  Scene Update:        0.000 ms
+  RebuildAccel:        0.187 ms  [1 frames]
+  March Fallback:      1.059 ms
+  Canvas Render:       0.000 ms
+  Mesh Cull/Raster:    0.002 ms  (  0.0%)
+  Mesh Upload:         0.344 ms  (  1.0%)  [8 uploads]
+  Mesh Draw:           0.614 ms  (  1.9%)
+  Mesh Readback:       0.083 ms  (  0.3%)  [39 sync]
+  Mesh Sky Fill:       4.473 ms  ( 13.5%)
+  Mesh Blit:           0.000 ms  (  0.0%)
+  Mesh FSR EASU:       0.000 ms  (  0.0%)
+  Mesh FSR RCAS:       0.000 ms  (  0.0%)
+  Compositing:         0.148 ms  (  0.4%)
+  GDI Paint:           0.110 ms  (  0.3%)
+  Present Upload:      1.235 ms  (  3.7%)
+  Present Draw/Swap:  13.416 ms  ( 40.6%)
+    - Quad draw:       0.172 ms
+    - glFlush:         0.502 ms
+    - SwapBuffers:    12.742 ms
+    - glClear:         0.000 ms
+    - AA Passes:       0.000 ms  (T6 present)
+    - MSAA Resolve:    0.000 ms  (T6)
+  Other (overhead):   15.843 ms
+  Max frame:         355.004 ms   max mesh render:   18.277 ms   max backend:  295.071 ms
+  Extraction:       18.6 ms over 1 frame(s)
+  Steady-state mesh frame (no extract/upload):   21.674 ms  = 46.1 FPS
+  Rebuild frames: 1 | GPU mesh uploads: 8 | glReadPixels syncs: 39 | mesh-active frames: 39/40
+=============================================
+
+
+========== xfawaPL Profiler Report ==========
+Frames: 40
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        33.042 ms  (  30.3 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.148 ms  (  0.4%)
+  GDI Paint:           0.110 ms  (  0.3%)
+  Backend (GL):       14.661 ms  ( 44.4%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+
+--- Frame Stage Breakdown (avg over 40 frames, 100.0% = of frame) ---
+  Scene Update:        0.000 ms
+  RebuildAccel:        0.187 ms  [1 frames]
+  March Fallback:      1.059 ms
+  Canvas Render:       0.000 ms
+  Mesh Cull/Raster:    0.002 ms  (  0.0%)
+  Mesh Upload:         0.344 ms  (  1.0%)  [8 uploads]
+  Mesh Draw:           0.614 ms  (  1.9%)
+  Mesh Readback:       0.083 ms  (  0.3%)  [39 sync]
+  Mesh Sky Fill:       4.473 ms  ( 13.5%)
+  Mesh Blit:           0.000 ms  (  0.0%)
+  Mesh FSR EASU:       0.000 ms  (  0.0%)
+  Mesh FSR RCAS:       0.000 ms  (  0.0%)
+  Compositing:         0.148 ms  (  0.4%)
+  GDI Paint:           0.110 ms  (  0.3%)
+  Present Upload:      1.235 ms  (  3.7%)
+  Present Draw/Swap:  13.416 ms  ( 40.6%)
+    - Quad draw:       0.172 ms
+    - glFlush:         0.502 ms
+    - SwapBuffers:    12.742 ms
+    - glClear:         0.000 ms
+    - AA Passes:       0.000 ms  (T6 present)
+    - MSAA Resolve:    0.000 ms  (T6)
+  Other (overhead):   15.843 ms
+  Max frame:         355.004 ms   max mesh render:   18.277 ms   max backend:  295.071 ms
+  Extraction:       18.6 ms over 1 frame(s)
+  Steady-state mesh frame (no extract/upload):   21.674 ms  = 46.1 FPS
+  Rebuild frames: 1 | GPU mesh uploads: 8 | glReadPixels syncs: 39 | mesh-active frames: 39/40
+=============================================
+
+[Bench] captured 40 frames, exiting.
+
+========== xfawaPL Profiler Report ==========
+Frames: 40
+
+--- Timing (ms/frame avg) ---
+  Frame Total:        33.042 ms  (  30.3 FPS)
+  CPU Render:          0.000 ms  (  0.0%)
+    Frustum Cull:      0.000 ms  (-nan(ind)%)
+    SDF Build:         0.000 ms  (-nan(ind)%)
+    Tile Render:       0.000 ms  (-nan(ind)%)
+  Compositing:         0.148 ms  (  0.4%)
+  GDI Paint:           0.110 ms  (  0.3%)
+  Backend (GL):       14.661 ms  ( 44.4%)
+
+--- Ray March Stats (per frame avg) ---
+  Total Rays:              0
+  Total Hits:              0  (-nan(ind)%)
+  Total Steps:             0
+  Max Steps:               0
+  Avg Steps/Ray:    -nan(ind)
+  SDF Calls:               0  (-nan(ind) per ray)
+  Normal SDFs:             0  (-nan(ind) per hit)
+  Closest Searches:        0
+
+--- Frustum Culling ---
+  Objects Total:           0
+  Objects Visible:         0  (-nan(ind)%)
+
+--- Frame Stage Breakdown (avg over 40 frames, 100.0% = of frame) ---
+  Scene Update:        0.000 ms
+  RebuildAccel:        0.187 ms  [1 frames]
+  March Fallback:      1.059 ms
+  Canvas Render:       0.000 ms
+  Mesh Cull/Raster:    0.002 ms  (  0.0%)
+  Mesh Upload:         0.344 ms  (  1.0%)  [8 uploads]
+  Mesh Draw:           0.614 ms  (  1.9%)
+  Mesh Readback:       0.083 ms  (  0.3%)  [39 sync]
+  Mesh Sky Fill:       4.473 ms  ( 13.5%)
+  Mesh Blit:           0.000 ms  (  0.0%)
+  Mesh FSR EASU:       0.000 ms  (  0.0%)
+  Mesh FSR RCAS:       0.000 ms  (  0.0%)
+  Compositing:         0.148 ms  (  0.4%)
+  GDI Paint:           0.110 ms  (  0.3%)
+  Present Upload:      1.235 ms  (  3.7%)
+  Present Draw/Swap:  13.416 ms  ( 40.6%)
+    - Quad draw:       0.172 ms
+    - glFlush:         0.502 ms
+    - SwapBuffers:    12.742 ms
+    - glClear:         0.000 ms
+    - AA Passes:       0.000 ms  (T6 present)
+    - MSAA Resolve:    0.000 ms  (T6)
+  Other (overhead):   15.843 ms
+  Max frame:         355.004 ms   max mesh render:   18.277 ms   max backend:  295.071 ms
+  Extraction:       18.6 ms over 1 frame(s)
+  Steady-state mesh frame (no extract/upload):   21.674 ms  = 46.1 FPS
+  Rebuild frames: 1 | GPU mesh uploads: 8 | glReadPixels syncs: 39 | mesh-active frames: 39/40
+=============================================
+
