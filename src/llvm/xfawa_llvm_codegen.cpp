@@ -47,7 +47,7 @@ namespace {
 static bool isWindowsTarget(llvm::Module* module) {
     if (!module) return false;
     llvm::Triple triple(module->getTargetTriple());
-    return triple.isWindows();
+    return triple.isOSWindows();
 }
 
 llvm::CodeGenOptLevel toCodeGenOptLevel(xfawa::OptimizationLevel level) {
