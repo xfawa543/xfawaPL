@@ -1,0 +1,295 @@
+name: linux-test
+
+# Comprehensive Linux test suite for xfawac
+# Runs console-only tests (no window rendering)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout compiler
+        uses: actions/checkout@v4
+        with:
+          ref: clean-publish
+
+      - name: Download LLVM release
+        run: |
+          curl -L -o llvm-linux-x64.zip \
+            "https://github.com/xfawa543/xfawaPL_LLVM_build/releases/download/v1.0.0-linux/llvm-linux-x64.zip"
+          unzip -q llvm-linux-x64.zip
+          ls -lh llvm-linux/lib/cmake/llvm/LLVMConfig.cmake
+
+      - name: Configure xfawac
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_DIR="${{ github.workspace }}/llvm-linux/lib/cmake/llvm"
+
+      - name: Build xfawac
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Find and prepare runtime library
+        run: |
+          echo "Searching for xruntime.a..."
+          find build -name "xruntime.a" -type f
+          
+          # Find the xruntime.a file
+          RTLIB_PATH=$(find build -name "xruntime.a" -type f | head -1)
+          
+          if [ -z "$RTLIB_PATH" ]; then
+            echo "Error: xruntime.a not found anywhere in build/"
+            exit 1
+          fi
+          
+          echo "Found xruntime.a at: $RTLIB_PATH"
+          
+          # Create internal directory and copy it there
+          mkdir -p build/internal
+          cp "$RTLIB_PATH" build/internal/xruntime.a
+          
+          echo "Copied to build/internal/xruntime.a"
+          ls -lh build/internal/xruntime.a
+
+      - name: Test 1 - Basic print
+        run: |
+          cat > test_basic.xf <<'EOF'
+          #test {
+              fn main() {
+                  print("Test 1: Basic print")
+                  print("Hello from xfawa on Linux!")
+                  print(42)
+                  print(3.14159)
+              }
+          }
+          EOF
+          ./build/xfawac test_basic.xf -o test_basic
+          ./test_basic
+
+      - name: Test 2 - Variables and arithmetic
+        run: |
+          cat > test_vars.xf <<'EOF'
+          #test {
+              fn main() {
+                  int a = 10
+                  int b = 20
+                  int sum = a + b
+                  print("a = " + string(a))
+                  print("b = " + string(b))
+                  print("sum = " + string(sum))
+                  
+                  float x = 3.5
+                  float y = 2.0
+                  float prod = x * y
+                  print("product = " + string(prod))
+              }
+          }
+          EOF
+          ./build/xfawac test_vars.xf -o test_vars
+          ./test_vars
+
+      - name: Test 3 - Control flow (if/else)
+        run: |
+          cat > test_if.xf <<'EOF'
+          #test {
+              fn main() {
+                  int x = 15
+                  if x > 10 {
+                      print("x is greater than 10")
+                  } else {
+                      print("x is 10 or less")
+                  }
+                  
+                  int y = 5
+                  if y > 10 {
+                      print("y is greater than 10")
+                  } else if y > 3 {
+                      print("y is between 4 and 10")
+                  } else {
+                      print("y is 3 or less")
+                  }
+              }
+          }
+          EOF
+          ./build/xfawac test_if.xf -o test_if
+          ./test_if
+
+      - name: Test 4 - Loops (while and break)
+        run: |
+          cat > test_loop.xf <<'EOF'
+          #test {
+              fn main() {
+                  int i = 0
+                  print("Counting to 5:")
+                  while (true) {
+                      print("i = " + string(i))
+                      i = i + 1
+                      if i >= 5 {
+                          break
+                      }
+                  }
+                  print("Loop finished")
+              }
+          }
+          EOF
+          ./build/xfawac test_loop.xf -o test_loop
+          ./test_loop
+
+      - name: Test 5 - Functions
+        run: |
+          cat > test_func.xf <<'EOF'
+          #test {
+              fn add(a, b) {
+                  return a + b
+              }
+              
+              fn multiply(a, b) {
+                  return a * b
+              }
+              
+              fn main() {
+                  int result1 = add(10, 20)
+                  print("add(10, 20) = " + string(result1))
+                  
+                  int result2 = multiply(5, 6)
+                  print("multiply(5, 6) = " + string(result2))
+              }
+          }
+          EOF
+          ./build/xfawac test_func.xf -o test_func
+          ./test_func
+
+      - name: Test 6 - Multiple blocks and cross-block calls
+        run: |
+          cat > test_blocks.xf <<'EOF'
+          #apple {
+              fn eat() {
+                  print("apple.eat called")
+              }
+          }
+          
+          #banana {
+              fn eat() {
+                  print("banana.eat called")
+              }
+          }
+          
+          #test {
+              fn main() {
+                  print("Test cross-block calls:")
+                  apple.eat()
+                  banana.eat()
+                  print("Done")
+              }
+          }
+          EOF
+          ./build/xfawac test_blocks.xf -o test_blocks
+          ./test_blocks
+
+      - name: Test 7 - Chinese characters
+        run: |
+          cat > test_chinese.xf <<'EOF'
+          #test {
+              fn main() {
+                  print("测试中文字符")
+                  print("Hello 世界")
+                  print("xfawa 编程语言")
+              }
+          }
+          EOF
+          ./build/xfawac test_chinese.xf -o test_chinese
+          ./test_chinese
+
+      - name: Test 8 - Comments
+        run: |
+          cat > test_comments.xf <<'EOF'
+          #test {
+              fn main() {
+                  // This is a single-line comment
+                  print("Line 1") // Inline comment
+                  /* Multi-line
+                     comment */
+                  print("Line 2")
+              }
+          }
+          EOF
+          ./build/xfawac test_comments.xf -o test_comments
+          ./test_comments
+
+      - name: Test 9 - String operations
+        run: |
+          cat > test_string.xf <<'EOF'
+          #test {
+              fn main() {
+                  string name = "xfawa"
+                  print("Name: " + name)
+                  
+                  string greeting = "Hello, " + name + "!"
+                  print(greeting)
+                  
+                  int length = len(name)
+                  print("Length: " + string(length))
+              }
+          }
+          EOF
+          ./build/xfawac test_string.xf -o test_string
+          ./test_string
+
+      - name: Test 10 - Complex expressions
+        run: |
+          cat > test_expr.xf <<'EOF'
+          #test {
+              fn main() {
+                  int a = 10
+                  int b = 3
+                  print("a + b = " + string(a + b))
+                  print("a - b = " + string(a - b))
+                  print("a * b = " + string(a * b))
+                  print("a / b = " + string(a / b))
+                  print("a % b = " + string(a % b))
+                  
+                  bool test = (a > b) && (b > 0)
+                  print("a > b && b > 0: " + string(test))
+              }
+          }
+          EOF
+          ./build/xfawac test_expr.xf -o test_expr
+          ./test_expr
+
+      - name: Test summary
+        run: |
+          echo "========================================="
+          echo "All Linux console tests passed!"
+          echo "========================================="
+          echo ""
+          echo "Tested features:"
+          echo "  ✓ Basic print"
+          echo "  ✓ Variables and arithmetic"
+          echo "  ✓ Control flow (if/else)"
+          echo "  ✓ Loops (while and break)"
+          echo "  ✓ Functions"
+          echo "  ✓ Multiple blocks and cross-block calls"
+          echo "  ✓ Chinese characters"
+          echo "  ✓ Comments"
+          echo "  ✓ String operations"
+          echo "  ✓ Complex expressions"
+          echo ""
+          echo "Note: Window rendering tests excluded (Windows-only)"
+
+      - name: Upload test artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-test-results
+          path: |
+            test_*
+            !test_*.xf
+          if-no-files-found: warn
