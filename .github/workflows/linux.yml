@@ -3,102 +3,38 @@ name: linux-build
 # Linux build of the compiler: console-language support (basic syntax).
 # Windowed programs are Windows-only for now (xraphics is a Win32 DLL).
 #
-# This workflow builds LLVM from source and then builds xfawac.
-# LLVM build is cached for faster subsequent builds.
-#
-# TODO: Switch to downloading LLVM from xfawaPL_LLVM_build releases
-#       once the first release is available.
+# Downloads pre-built LLVM from xfawaPL_LLVM_build release.
+# Fast build: no LLVM compilation needed.
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 30
 
     steps:
       - name: Checkout compiler
         uses: actions/checkout@v4
 
-      - name: Checkout LLVM fork
-        uses: actions/checkout@v4
-        with:
-          repository: xfawa543/xfawa-llvm-project
-          path: llvm-src
-          fetch-depth: 1
-
-      - name: Record LLVM revision
-        id: llvm-sha
+      - name: Download LLVM release
         run: |
-          cd llvm-src
-          echo "sha=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
-
-      - name: Cache LLVM build
-        id: cache-llvm
-        uses: actions/cache@v4
-        with:
-          path: llvm-build
-          key: linux-llvm-${{ steps.llvm-sha.outputs.sha }}
-
-      - name: Install dependencies
-        if: steps.cache-llvm.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential cmake ninja-build
-
-      - name: Configure LLVM
-        if: steps.cache-llvm.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p llvm-build
-          cd llvm-build
-          cmake ../llvm-src/llvm \
-            -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DLLVM_TARGETS_TO_BUILD="X86" \
-            -DLLVM_ENABLE_PROJECTS="" \
-            -DBUILD_SHARED_LIBS=OFF \
-            -DLLVM_BUILD_LLVM_DYLIB=OFF \
-            -DLLVM_LINK_LLVM_DYLIB=OFF \
-            -DLLVM_ENABLE_ASSERTIONS=OFF \
-            -DLLVM_INCLUDE_TESTS=OFF \
-            -DLLVM_INCLUDE_DOCS=OFF \
-            -DLLVM_INCLUDE_BENCHMARKS=OFF \
-            -DLLVM_ENABLE_ZLIB=OFF \
-            -DLLVM_ENABLE_ZSTD=OFF \
-            -DLLVM_ENABLE_TERMINFO=OFF \
-            -DLLVM_ENABLE_LIBXML2=OFF
-
-      - name: Build LLVM
-        if: steps.cache-llvm.outputs.cache-hit != 'true'
-        run: |
-          cd llvm-build
-          ninja -j$(nproc) \
-            LLVMSupport \
-            LLVMCore \
-            LLVMX86Info \
-            LLVMX86AsmParser \
-            LLVMX86CodeGen \
-            LLVMAnalysis \
-            LLVMPasses \
-            LLVMTransformUtils \
-            LLVMScalarOpts
-
-      - name: Verify LLVM build
-        run: |
-          if [ ! -f llvm-build/lib/cmake/llvm/LLVMConfig.cmake ]; then
-            echo "Error: LLVMConfig.cmake not found"
-            exit 1
-          fi
-          echo "LLVM build ready"
+          curl -L -o llvm-linux-x64.zip \
+            "https://github.com/xfawa543/xfawaPL_LLVM_build/releases/download/v1.0.0-linux/llvm-linux-x64.zip"
+          unzip -q llvm-linux-x64.zip
+          ls -lh llvm-linux/lib/cmake/llvm/LLVMConfig.cmake
 
       - name: Configure xfawac
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
-            -DLLVM_DIR="${{ github.workspace }}/llvm-build/lib/cmake/llvm"
+            -DLLVM_DIR="${{ github.workspace }}/llvm-linux/lib/cmake/llvm"
 
       - name: Build xfawac
         run: cmake --build build -j"$(nproc)"
