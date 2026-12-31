@@ -43,6 +43,13 @@ namespace xfawa {
 
 namespace {
 
+// Helper to check if the target is Windows
+static bool isWindowsTarget(llvm::Module* module) {
+    if (!module) return false;
+    llvm::Triple triple(module->getTargetTriple());
+    return triple.isWindows();
+}
+
 llvm::CodeGenOptLevel toCodeGenOptLevel(xfawa::OptimizationLevel level) {
     switch (level) {
         case xfawa::OptimizationLevel::O0:
@@ -228,23 +235,25 @@ void LLVMCodegen::initBuiltins() {
     llvm::FunctionType* clockType = llvm::FunctionType::get(builder.getInt64Ty(), false);
     declareFunction("clock", clockType);
 
-    declareFunction("GetModuleHandleA", llvm::FunctionType::get(ptrTy, {ptrTy}, false));
-    declareFunction("FreeConsole", llvm::FunctionType::get(builder.getInt32Ty(), false));
-    declareFunction("SetConsoleOutputCP", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getInt32Ty()}, false));
-    declareFunction("SetConsoleCP", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getInt32Ty()}, false));
-    declareFunction("LoadCursorA", llvm::FunctionType::get(ptrTy, {ptrTy, ptrTy}, false));
-    declareFunction("RegisterClassA", llvm::FunctionType::get(builder.getInt16Ty(), {ptrTy}, false));
-    declareFunction("CreateWindowExA", llvm::FunctionType::get(
-        ptrTy,
-        {builder.getInt32Ty(), ptrTy, ptrTy, builder.getInt32Ty(), builder.getInt32Ty(),
-         builder.getInt32Ty(), builder.getInt32Ty(), builder.getInt32Ty(), ptrTy, ptrTy, ptrTy, ptrTy},
-        false));
-    declareFunction("CreateWindowExW", llvm::FunctionType::get(
-        ptrTy,
-        {builder.getInt32Ty(), ptrTy, ptrTy, builder.getInt32Ty(), builder.getInt32Ty(),
-         builder.getInt32Ty(), builder.getInt32Ty(), builder.getInt32Ty(), ptrTy, ptrTy, ptrTy, ptrTy},
-        false));
-    declareFunction("MessageBoxA", llvm::FunctionType::get(builder.getInt32Ty(), {ptrTy, ptrTy, ptrTy, builder.getInt32Ty()}, false));
+    // Windows-specific functions - only declare if target is Windows
+    if (isWindowsTarget(module)) {
+        declareFunction("GetModuleHandleA", llvm::FunctionType::get(ptrTy, {ptrTy}, false));
+        declareFunction("FreeConsole", llvm::FunctionType::get(builder.getInt32Ty(), false));
+        declareFunction("SetConsoleOutputCP", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getInt32Ty()}, false));
+        declareFunction("SetConsoleCP", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getInt32Ty()}, false));
+        declareFunction("LoadCursorA", llvm::FunctionType::get(ptrTy, {ptrTy, ptrTy}, false));
+        declareFunction("RegisterClassA", llvm::FunctionType::get(builder.getInt16Ty(), {ptrTy}, false));
+        declareFunction("CreateWindowExA", llvm::FunctionType::get(
+            ptrTy,
+            {builder.getInt32Ty(), ptrTy, ptrTy, builder.getInt32Ty(), builder.getInt32Ty(),
+             builder.getInt32Ty(), builder.getInt32Ty(), builder.getInt32Ty(), ptrTy, ptrTy, ptrTy, ptrTy},
+            false));
+        declareFunction("CreateWindowExW", llvm::FunctionType::get(
+            ptrTy,
+            {builder.getInt32Ty(), ptrTy, ptrTy, builder.getInt32Ty(), builder.getInt32Ty(),
+             builder.getInt32Ty(), builder.getInt32Ty(), builder.getInt32Ty(), ptrTy, ptrTy, ptrTy, ptrTy},
+            false));
+        declareFunction("MessageBoxA", llvm::FunctionType::get(builder.getInt32Ty(), {ptrTy, ptrTy, ptrTy, builder.getInt32Ty()}, false));
     declareFunction("MessageBoxW", llvm::FunctionType::get(builder.getInt32Ty(), {ptrTy, ptrTy, ptrTy, builder.getInt32Ty()}, false));
     declareFunction("MultiByteToWideChar", llvm::FunctionType::get(builder.getInt32Ty(), {builder.getInt32Ty(), builder.getInt32Ty(), ptrTy, builder.getInt32Ty(), ptrTy, builder.getInt32Ty()}, false));
     declareFunction("ShowWindow", llvm::FunctionType::get(builder.getInt32Ty(), {ptrTy, builder.getInt32Ty()}, false));
@@ -318,6 +327,7 @@ void LLVMCodegen::initBuiltins() {
     declareFunction("xr_camera_get_pos_y", llvm::FunctionType::get(builder.getFloatTy(), {}, false));
     declareFunction("xr_camera_get_pos_z", llvm::FunctionType::get(builder.getFloatTy(), {}, false));
     declareFunction("xr_set_loop_callback", llvm::FunctionType::get(builder.getVoidTy(), {ptrTy}, false));
+    } // end if (isWindowsTarget(module))
 }
 
 
@@ -857,7 +867,7 @@ bool LLVMCodegen::codegenFunctionBody(Function* func, const std::string& funcNam
         // Output will still work correctly with default buffering
         
         // Set console to UTF-8 mode for Chinese support (Windows only)
-        if (isMain) {
+        if (isMain && isWindowsTarget(module)) {
             llvm::Function* setConsoleOutputCPFunc = module->getFunction("SetConsoleOutputCP");
             llvm::Function* setConsoleCPFunc = module->getFunction("SetConsoleCP");
             if (setConsoleOutputCPFunc) {
