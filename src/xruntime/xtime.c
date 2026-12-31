@@ -5,6 +5,10 @@
  */
 #include "xruntime.h"
 
+/* On Windows, we provide custom time() and clock() implementations.
+ * On Linux/Unix, we use the standard library versions to avoid conflicts. */
+#if defined(_WIN32) || defined(_WIN64)
+
 /* returns seconds since 1970-01-01 UTC (time_t = 64-bit) */
 long long time(long long* out) {
     long long secs = xr_epoch_seconds();
@@ -26,6 +30,8 @@ long long clock(void) {
     clock_init();
     return (long long)(((double)(xr_perf_us() - clockStartPerf) / clockUsPerMs));
 }
+
+#endif /* Windows */
 
 /* classic CRT rand LCG */
 static unsigned long long randSeed = 1;
