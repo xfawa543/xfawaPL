@@ -1,8 +1,0 @@
-[OpenGLBackend] pf=7 desc=83 flags=0x00008225 generic=0 genAccel=0 supportGdi=0 dbuf=1
-[OpenGLBackend] GL_RENDERER=Intel(R) HD Graphics 5500 GL_VERSION=4.4.0 - Build 20.19.15.5126 GL_VENDOR=Intel
-[OpenGLBackend] AA mode=4 maxSamples=8
-[SMAA] p0
-[SMAA] p1
-[SMAA] p2
-[SMAA] p3
-[SMAA] done

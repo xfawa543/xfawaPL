@@ -1,7 +1,0 @@
-#pub {
-    fn main() {
-        fn pub:test() {
-            print("hi")
-        }
-    }
-}

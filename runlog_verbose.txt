@@ -1,2 +1,0 @@
-[warning:syntax] Implicit type declaration for variable 'speed'. Consider using explicit type declaration (e.g., int speed = ...) at line 68
-编译成功：bin/free_roam_grid.exe

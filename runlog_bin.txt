@@ -1,1 +1,0 @@
-[xfawa_winrt] CreateWindowExW failed – using head‑less GL context.

@@ -1,5 +1,0 @@
-Test 1: Call apple.eat()
-apple.eat called
-Test 2: Call banana.eat()
-banana.eat called
-Done

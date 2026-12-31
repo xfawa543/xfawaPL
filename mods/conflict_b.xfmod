@@ -1,5 +1,0 @@
-#mod_conflict_b {
-    fn mod() {
-        "print" => "prB"
-    }
-}
