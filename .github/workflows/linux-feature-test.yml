@@ -113,7 +113,11 @@ jobs:
           }
           EOF
           ./build/xfawac test_simple.xf -o test_simple --emit-llvm
-          if [ -f test_simple.ll ]; then
+          # On Linux, the file is named test_simple.exe.ll (compiler adds .exe)
+          if [ -f test_simple.exe.ll ]; then
+            echo "✓ LLVM IR emitted"
+            head -20 test_simple.exe.ll
+          elif [ -f test_simple.ll ]; then
             echo "✓ LLVM IR emitted"
             head -20 test_simple.ll
           else
@@ -125,7 +129,11 @@ jobs:
       - name: Test - Emit Assembly
         run: |
           ./build/xfawac test_simple.xf -o test_simple_asm --emit-asm
-          if [ -f test_simple_asm.asm ]; then
+          # On Linux, the file is named test_simple_asm.exe.asm (compiler adds .exe)
+          if [ -f test_simple_asm.exe.asm ]; then
+            echo "✓ Assembly emitted"
+            head -20 test_simple_asm.exe.asm
+          elif [ -f test_simple_asm.asm ]; then
             echo "✓ Assembly emitted"
             head -20 test_simple_asm.asm
           else
