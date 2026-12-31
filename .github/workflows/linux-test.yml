@@ -148,11 +148,11 @@ jobs:
         run: |
           cat > test_func.xf <<'EOF'
           #test {
-              fn add(a, b) {
+              fn add(int a, int b) {
                   return a + b
               }
               
-              fn multiply(a, b) {
+              fn multiply(int a, int b) {
                   return a * b
               }
               
