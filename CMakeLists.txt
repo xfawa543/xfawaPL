@@ -18,6 +18,14 @@ endif()
 if(WIN32)
     set(LLVM_DIR "D:/llvm-zero-dependency/lib/cmake/llvm")
 endif()
+
+# On Linux, LLVM's CMake config may try to find LLD as a dependency, but we
+# don't need it (Linux uses system cc for linking). Pre-set LLD_FOUND to skip
+# the search entirely.
+if(UNIX AND NOT WIN32)
+    set(LLD_FOUND TRUE CACHE INTERNAL "LLD not needed on Linux")
+endif()
+
 find_package(LLVM REQUIRED CONFIG)
 
 if(WIN32)
