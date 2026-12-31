@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.15)
-project(xfawac CXX)
+project(xfawac C CXX)
 
 include(CTest)
 
@@ -7,15 +7,32 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 if(MSVC)
-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_CRT_SECURE_NO_WARNINGS")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /DNOMINMAX /DWIN32_LEAN_AND_MEAN /D_CRT_SECURE_NO_WARNINGS /utf-8")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} /Z7 /O2")
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} /SUBSYSTEM:CONSOLE /STACK:1048576")
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
 endif()
 
-set(LLVM_DIR "D:/llvm-zero-dependency/lib/cmake/llvm")
+# LLVM: Windows uses the pinned local "zero-dependency" build; Linux resolves
+# the system LLVM via -DLLVM_DIR=/usr/lib/llvm-<ver>/lib/cmake/llvm (set in CI).
+if(WIN32)
+    set(LLVM_DIR "D:/llvm-zero-dependency/lib/cmake/llvm")
+endif()
+
+# On Linux, LLVM's CMake config may try to find LLD as a dependency, but we
+# don't need it (Linux uses system cc for linking). Pre-set LLD_FOUND to skip
+# the search entirely.
+if(UNIX AND NOT WIN32)
+    set(LLD_FOUND TRUE CACHE INTERNAL "LLD not needed on Linux")
+endif()
+
 find_package(LLVM REQUIRED CONFIG)
-find_package(LLD REQUIRED CONFIG HINTS "D:/llvm-zero-dependency/lib/cmake/lld")
+
+if(WIN32)
+    find_package(LLD REQUIRED CONFIG HINTS "D:/llvm-zero-dependency/lib/cmake/lld")
+    # lld is linked in-process on Windows (COFF); on Linux the generated
+    # programs are linked with the system cc, so no lld is needed at all.
+endif()
 
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
 
@@ -34,23 +51,113 @@ set(SOURCES
     src/lexer/lexer.cpp
     src/parser/parser.cpp
     src/llvm/xfawa_llvm_codegen.cpp
+    src/llvm/xfawa_codegen_expr.cpp
+    src/llvm/xfawa_codegen_stmt.cpp
+    src/llvm/xfawa_codegen_window.cpp
+    src/llvm/xfawa_codegen_types.cpp
     src/config/config.cpp
     src/xfawa_types.cpp
-    src/mods/mods_system.cpp
     src/include/xfawa_xfw.cpp
+    src/include/xfawa_transpiler.cpp
 )
 
-add_library(xraphics STATIC
-    src/runtime/xfawa_winrt.cpp
-)
+if(WIN32)
+    list(APPEND SOURCES src/os/os_win32.cpp)
+else()
+    list(APPEND SOURCES src/os/os_posix.cpp)
+endif()
 
-target_include_directories(xraphics PRIVATE
-    ${CMAKE_SOURCE_DIR}/src/include
+if(WIN32)
+    # xraphics -- window / UI / composition layer + rendering algorithm core.
+    set(XR_GRAPHICS_SOURCES
+        src/rendercore/runtime/xfawa_winrt.cpp
+        src/rendercore/xr_camera.cpp
+        src/rendercore/xr_diag_launch.cpp
+        src/rendercore/input/xr_input.cpp
+        src/rendercore/ui/xr_ui.cpp
+        src/rendercore/ui/xr_ui_gdi.cpp
+        src/rendercore/window/xr_window.cpp
+        src/rendercore/renderer/opengl/OpenGLBackend.cpp
+        src/rendercore/renderer/opengl/XrGLSurface.cpp
+        src/rendercore/renderer/CPUBackend.cpp
+        src/rendercore/xraphics_version.cpp
+    )
+
+    add_library(xraphics_static STATIC ${XR_GRAPHICS_SOURCES})
+    add_library(xraphics SHARED ${XR_GRAPHICS_SOURCES} src/rendercore/xraphics.def)
+    target_link_libraries(xraphics PRIVATE user32 gdi32 advapi32 opengl32 kernel32)
+
+    foreach(xr_target xraphics_static xraphics)
+        target_include_directories(${xr_target} PRIVATE
+            ${CMAKE_SOURCE_DIR}/src/include
+            ${CMAKE_SOURCE_DIR}/src
+            ${CMAKE_SOURCE_DIR}/src/rendercore
+        )
+    endforeach()
+
+    # Optional: OpenCL backend
+    set(OPENCL_INCLUDE_DIR "D:/opencl/include")
+    set(OPENCL_LIBRARY "D:/opencl/lib/OpenCL.lib")
+    if(EXISTS "${OPENCL_INCLUDE_DIR}/CL/cl.h" AND EXISTS "${OPENCL_LIBRARY}")
+        message(STATUS "OpenCL found: ${OPENCL_INCLUDE_DIR}")
+        foreach(xr_target xraphics_static xraphics)
+            target_compile_definitions(${xr_target} PRIVATE XR_HAS_OPENCL=1)
+            target_sources(${xr_target} PRIVATE
+                src/rendercore/renderer/opencl/OpenCLBackend.cpp
+            )
+            target_include_directories(${xr_target} PRIVATE ${OPENCL_INCLUDE_DIR})
+        endforeach()
+        target_link_libraries(xraphics PRIVATE "${OPENCL_LIBRARY}" delayimp)
+        set_property(TARGET xraphics PROPERTY LINK_FLAGS "/DELAYLOAD:OpenCL.dll")
+    else()
+        message(STATUS "OpenCL NOT found. CPU backend only.")
+        foreach(xr_target xraphics_static xraphics)
+            target_compile_definitions(${xr_target} PRIVATE XR_HAS_OPENCL=0)
+        endforeach()
+    endif()
+
+    set_target_properties(xraphics_static PROPERTIES
+        OUTPUT_NAME "xraphics_static"
+        ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
+    )
+    set_target_properties(xraphics PROPERTIES
+        OUTPUT_NAME "xraphics"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
+        ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
+    )
+endif()
+
+# xruntime
+add_library(xruntime STATIC
+    src/xruntime/xcore.c
+    src/xruntime/xstdio.c
+    src/xruntime/xinput.c
+    src/xruntime/xparse.c
+    src/xruntime/xmath.c
+    src/xruntime/xtime.c
+    src/xruntime/xexit.c
+)
+if(MSVC)
+    target_compile_options(xruntime PRIVATE
+        /Zl /GS- /EHs-c- /Zc:threadSafeInit- /O2 /Oi- /W3
+    )
+else()
+    target_compile_options(xruntime PRIVATE
+        -O2 -ffreestanding -fno-builtin -fno-stack-protector -fno-exceptions -Wno-unused-parameter
+    )
+endif()
+set_target_properties(xruntime PROPERTIES
+    OUTPUT_NAME "xruntime"
+    PREFIX ""
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
 )
 
 add_executable(xfawac ${SOURCES})
 
-add_dependencies(xfawac xraphics)
+if(WIN32)
+    add_dependencies(xfawac xraphics_static xraphics)
+endif()
+add_dependencies(xfawac xruntime)
 
 add_custom_target(verify_no_clang
     COMMAND ${CMAKE_COMMAND} -DROOT_DIR=${CMAKE_SOURCE_DIR} -P ${CMAKE_SOURCE_DIR}/cmake/verify_no_clang.cmake
@@ -83,17 +190,10 @@ if(MSVC)
         Shlwapi.lib
         DbgHelp.lib
         Psapi.lib
+        opengl32.lib
+        "D:\\opencl\\lib\\OpenCL.lib"
     )
-    set_target_properties(xraphics PROPERTIES
-        OUTPUT_NAME "xraphics"
-        ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
-        ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/internal"
-        ARCHIVE_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/internal"
-        ARCHIVE_OUTPUT_DIRECTORY_RELWITHDEBINFO "${CMAKE_BINARY_DIR}/RelWithDebInfo/internal"
-        ARCHIVE_OUTPUT_DIRECTORY_MINSIZEREL "${CMAKE_BINARY_DIR}/MinSizeRel/internal"
-    )
-else()
-    target_link_libraries(xfawac
-        lldCOFF
-    )
+elseif(UNIX)
+    # os_posix.cpp uses dlopen (in libc since glibc 2.34; link dl for older ones)
+    target_link_libraries(xfawac ${CMAKE_DL_LIBS})
 endif()
