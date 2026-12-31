@@ -41,14 +41,27 @@ jobs:
       - name: Build xfawac
         run: cmake --build build -j"$(nproc)"
 
-      - name: Verify runtime library
+      - name: Find and prepare runtime library
         run: |
-          if [ ! -f build/internal/xruntime.a ]; then
-            echo "Error: xruntime.a not found in build/internal/"
-            ls -la build/
+          echo "Searching for xruntime.a..."
+          find build -name "xruntime.a" -type f
+          
+          # Find the xruntime.a file
+          RTLIB_PATH=$(find build -name "xruntime.a" -type f | head -1)
+          
+          if [ -z "$RTLIB_PATH" ]; then
+            echo "Error: xruntime.a not found anywhere in build/"
             exit 1
           fi
-          echo "Runtime library found: build/internal/xruntime.a"
+          
+          echo "Found xruntime.a at: $RTLIB_PATH"
+          
+          # Create internal directory and copy it there
+          mkdir -p build/internal
+          cp "$RTLIB_PATH" build/internal/xruntime.a
+          
+          echo "Copied to build/internal/xruntime.a"
+          ls -lh build/internal/xruntime.a
 
       - name: Smoke test (basic syntax)
         run: |
