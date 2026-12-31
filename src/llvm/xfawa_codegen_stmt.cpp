@@ -31,9 +31,12 @@
 #include <llvm/Transforms/Scalar/SimplifyCFG.h>
 #include <llvm/Transforms/Utils/LoopSimplify.h>
 #include <llvm/Passes/PassBuilder.h>
-#include <lld/Common/Driver.h>
 
+// LLD is only used on Windows for COFF linking. On Linux, we use system cc.
+#if defined(_WIN32) || defined(_WIN64)
+#include <lld/Common/Driver.h>
 LLD_HAS_DRIVER(coff)
+#endif
 
 #include "xfawa_llvm_codegen_internal.h"
 
