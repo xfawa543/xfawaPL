@@ -112,23 +112,25 @@ jobs:
               }
           }
           EOF
-          ./build/xfawac test_simple.xf --emit-llvm
+          ./build/xfawac test_simple.xf -o test_simple --emit-llvm
           if [ -f test_simple.ll ]; then
             echo "✓ LLVM IR emitted"
             head -20 test_simple.ll
           else
             echo "✗ LLVM IR file not found"
+            ls -la *.ll 2>/dev/null || echo "No .ll files found"
             exit 1
           fi
 
       - name: Test - Emit Assembly
         run: |
-          ./build/xfawac test_simple.xf --emit-asm
-          if [ -f test_simple.s ]; then
+          ./build/xfawac test_simple.xf -o test_simple_asm --emit-asm
+          if [ -f test_simple_asm.asm ]; then
             echo "✓ Assembly emitted"
-            head -20 test_simple.s
+            head -20 test_simple_asm.asm
           else
             echo "✗ Assembly file not found"
+            ls -la *.asm 2>/dev/null || echo "No .asm files found"
             exit 1
           fi
 
@@ -274,5 +276,5 @@ jobs:
             test_*
             !test_*.xf
             *.ll
-            *.s
+            *.asm
           if-no-files-found: warn
