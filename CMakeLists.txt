@@ -56,6 +56,7 @@ if(UNIX AND NOT APPLE)
     find_library(LVD_OPTION_LIB LLVMOption HINTS ${LLVM_LIBRARY_DIRS})
     find_library(LVD_LTO_LIB LLVMLTO HINTS ${LLVM_LIBRARY_DIRS})
     find_library(LVD_PLUGINS_LIB LLVMPlugins HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_DTLTO_LIB LLVMDTLTO HINTS ${LLVM_LIBRARY_DIRS})
     find_library(LVD_MC_LIB LLVMMC HINTS ${LLVM_LIBRARY_DIRS})
     find_library(LVD_OBJ_LIB LLVMObject HINTS ${LLVM_LIBRARY_DIRS})
     find_library(LVD_BINARYFORMAT_LIB LLVMBinaryFormat HINTS ${LLVM_LIBRARY_DIRS})
@@ -324,7 +325,7 @@ elseif(UNIX)
     # reference is satisfied, independent of ordering.
     if(LVD_ELF_LIB AND LVD_COMMON_LIB)
         set(LVD_ALL_LIBS "")
-        foreach(LVD_LIB ${LVD_ELF_LIB} ${LVD_COMMON_LIB} ${LVD_OPTION_LIB} ${LVD_LTO_LIB} ${LVD_PLUGINS_LIB}
+        foreach(LVD_LIB ${LVD_ELF_LIB} ${LVD_COMMON_LIB} ${LVD_OPTION_LIB} ${LVD_LTO_LIB} ${LVD_PLUGINS_LIB} ${LVD_DTLTO_LIB}
                         ${LVD_MC_LIB} ${LVD_OBJ_LIB} ${LVD_BINARYFORMAT_LIB}
                         ${LVD_DEBUGINFO_DWARF_LIB} ${LVD_ASMPARSER_LIB}
                         ${LVD_BITREADER_LIB} ${LVD_BITWRITER_LIB}
