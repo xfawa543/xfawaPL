@@ -1,0 +1,90 @@
+// ffi_demo.xf — demonstrates calling a custom C library from xfawa.
+//
+// The C library (mylib.c) provides simple math and string functions.
+// We declare them with #ffi, then call them like normal xfawa functions.
+//
+// Build steps:
+//   1. Compile C library:    gcc -shared -fPIC -o libmylib.so mylib.c
+//   2. Compile xfawa:        xfawac ffi_demo.xf -o ffi_demo --link mylib
+//   3. Run:                  ./ffi_demo
+//
+// On Windows:
+//   1. cl /LD mylib.c /Fe:mylib.dll
+//   2. xfawac ffi_demo.xf -o ffi_demo.exe --link mylib
+
+// ---- Declare the C functions we want to call ----
+
+#ffi mylib {
+    fn my_add(a: int, b: int) -> int
+    fn my_scale(value: double, factor: double) -> double
+    fn my_greet(name: string) -> string
+    fn my_fibonacci(out: ptr, count: int) -> void
+    fn my_array_sum(data: ptr, count: int) -> int
+    fn my_divmod(a: int, b: int, quotient: ptr, remainder: ptr) -> void
+    fn mylib_version() -> int
+}
+
+// Also declare libc functions we need for memory management
+#ffi libc {
+    fn malloc(size: int) -> ptr
+    fn free(p: ptr) -> void
+}
+
+// ---- Main program ----
+
+#ffi_demo {
+    fn main() {
+        print("=== xfawa FFI Demo ===")
+        print("")
+
+        // ---- 1. Version check ----
+        int ver = mylib_version()
+        print("Library version: " + string(ver))
+        print("")
+
+        // ---- 2. Basic call: add two ints ----
+        int sum = my_add(3, 7)
+        print("my_add(3, 7) = " + string(sum))
+
+        // ---- 3. Floating-point call ----
+        double result = my_scale(3.14, 2.0)
+        print("my_scale(3.14, 2.0) = " + string(result))
+
+        // ---- 4. String return ----
+        string greeting = my_greet("xfawa")
+        print(greeting)
+
+        // ---- 5. Array: C fills a xfawa array ----
+        int[] fib = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        my_fibonacci(fib, 10)
+
+        print("Fibonacci: ", )
+        for (int i = 0; i < 10; i++) {
+            print("  fib[" + string(i) + "] = " + string(fib[i]))
+        }
+
+        // ---- 6. Pass xfawa array to C, C reads it ----
+        int[] numbers = [1, 2, 3, 4, 5]
+        int total = my_array_sum(numbers, 5)
+        print("Array sum: " + string(total))
+
+        // ---- 7. Out-params: C writes results into allocated memory ----
+        ptr quotient = malloc(4)
+        ptr remainder = malloc(4)
+        my_divmod(17, 5, quotient, remainder)
+
+        int q = int.load(quotient, 0)
+        int r = int.load(remainder, 0)
+        print("17 divmod 5: quotient=" + string(q) + " remainder=" + string(r))
+
+        free(quotient)
+        free(remainder)
+
+        // ---- 8. String from C ----
+        string reversed = my_greet("reverse me")
+        print("Greeting: " + reversed)
+
+        print("")
+        print("=== FFI Demo Complete ===")
+    }
+}
