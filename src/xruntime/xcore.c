@@ -90,3 +90,30 @@ int abs(int v) { return v < 0 ? -v : v; }
  * runtime owns the definition (the static CRT used to provide it). */
 unsigned int _fltused = 0x9876;
 
+
+/* ---------------------------------------------------------------- qsort --
+ * C-standard qsort over an array of nmemb elements of size bytes each,
+ * ordered by the caller's comparator (libc contract: <0 / 0 / >0).
+ * Provided by the freestanding runtime so #ffi declarations of qsort link
+ * on every platform without a real libc (Windows generated programs are
+ * CRT-less by design). Insertion sort: small, deterministic, no helpers.
+ */
+void qsort(void* base, unsigned long long nmemb, unsigned long long size,
+           int (*compar)(const void*, const void*)) {
+    unsigned char* bytes = (unsigned char*)base;
+    unsigned long long i;
+    if (!base || size == 0) return;
+    for (i = 1; i < nmemb; i++) {
+        unsigned long long j = i;
+        while (j > 0 &&
+               compar(bytes + (j - 1) * size, bytes + j * size) > 0) {
+            unsigned long long b;
+            for (b = 0; b < size; b++) {
+                unsigned char tmp = bytes[(j - 1) * size + b];
+                bytes[(j - 1) * size + b] = bytes[j * size + b];
+                bytes[j * size + b] = tmp;
+            }
+            j--;
+        }
+    }
+}

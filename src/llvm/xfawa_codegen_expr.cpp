@@ -537,7 +537,8 @@ llvm::Value* LLVMCodegen::codegen(CallExpression* expr) {
                 if (!p) return nullptr;
                 llvm::Function* freeFn = getOrDeclareFunction("free",
                     llvm::FunctionType::get(llvm::Type::getVoidTy(context), {builder.getPtrTy()}, false));
-                return builder.CreateCall(freeFn, {coerceValue(p, builder.getPtrTy())}, "mem.free");
+                // void calls cannot carry a name in LLVM IR.
+                return builder.CreateCall(freeFn, {coerceValue(p, builder.getPtrTy())});
             }
             if (n == "set") {
                 // mem.set(p, val, size) → memset(p, (int)val, (size_t)size)
@@ -587,16 +588,31 @@ llvm::Value* LLVMCodegen::codegen(CallExpression* expr) {
         if (ns == "cstr") {
             if (n == "string") {
                 // cstr.string(p): adopt a NUL-terminated C string as a xfawa
-                // string. strdup so the result is a xfawa-owned heap buffer.
+                // string. The result is a xfawa-owned heap copy:
+                //   len = strlen(p); buf = malloc(len + 1); memcpy(buf, p, len + 1)
+                // (Built from strlen/malloc/memcpy — all provided by the
+                // freestanding xruntime — so no strdup symbol is needed and
+                // the builtin links identically on Windows and Linux.)
                 if (expr->args.size() != 1) {
                     addError("cstr.string(p) takes 1 argument");
                     return nullptr;
                 }
                 llvm::Value* p = codegen(expr->args[0].get());
                 if (!p) return nullptr;
-                llvm::Function* strdupFn = getOrDeclareFunction("strdup",
-                    llvm::FunctionType::get(builder.getPtrTy(), {builder.getPtrTy()}, false));
-                return builder.CreateCall(strdupFn, {coerceValue(p, builder.getPtrTy())}, "cstr.string");
+                p = coerceValue(p, builder.getPtrTy());
+                llvm::Function* strlenFn = getOrDeclareFunction("strlen",
+                    llvm::FunctionType::get(builder.getInt64Ty(), {builder.getPtrTy()}, false));
+                llvm::Function* mallocFn = getOrDeclareFunction("malloc",
+                    llvm::FunctionType::get(builder.getPtrTy(), {builder.getInt64Ty()}, false));
+                llvm::Function* memcpyFn = getOrDeclareFunction("memcpy",
+                    llvm::FunctionType::get(builder.getPtrTy(),
+                        {builder.getPtrTy(), builder.getPtrTy(), builder.getInt64Ty()}, false));
+                llvm::Value* len = builder.CreateCall(strlenFn, {p}, "cstr.string.len");
+                llvm::Value* buf = builder.CreateCall(mallocFn,
+                    {builder.CreateAdd(len, builder.getInt64(1), "cstr.string.size")}, "cstr.string.buf");
+                builder.CreateCall(memcpyFn,
+                    {buf, p, builder.CreateAdd(len, builder.getInt64(1), "cstr.string.bytes")}, "cstr.string.copy");
+                return buf;
             }
             if (n == "length") {
                 // cstr.length(p) → strlen(p), truncated to xfawa's int.

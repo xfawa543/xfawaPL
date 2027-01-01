@@ -272,11 +272,8 @@ FFIBlock Parser::parseFFIBlock() {
         if (peek().is(TokenType::PUNCTUATOR_ARROW)) {
             advance();
             if (peek().is(TokenType::IDENTIFIER) && peek().text == "void") {
-                decl.returnType = VarType::BOOL; // Use BOOL as "void" marker
-                // Actually, let's use UNKNOWN as void. Or better: we can just
-                // use BOOL and check for the convention. For now: BOOL = void.
-                // No: let's use PTR as void for FFI. Actually, let's just use
-                // BOOL and treat it specially. Or UNKNOWN.
+                advance();  // consume 'void' — without this the token stays
+                            // and the decl loop misfires on it.
                 decl.returnType = VarType::UNKNOWN; // UNKNOWN = void in this context
             } else {
                 decl.returnType = parseFFIType();
@@ -1175,15 +1172,38 @@ std::unique_ptr<Statement> Parser::parseStatement() {
         if (!func) return nullptr;
         return std::make_unique<FunctionDeclarationStatement>(std::move(func), loc);
     } else if (peek().is(TokenType::KEYWORD_INT)) {
+        // int.load(...) / int.store(...) — typed memory builtins start with a
+        // type keyword followed by '.', which is an expression statement, not
+        // a variable declaration.
+        if (peek(1).is(TokenType::PUNCTUATOR_DOT)) {
+            auto expr = parseExpression();
+            if (!expr) return nullptr;
+            return std::make_unique<ExpressionStatement>(std::move(expr), peek().location);
+        }
         advance();
         return parseTypedAssignmentStatement(VarType::INT);
     } else if (peek().is(TokenType::KEYWORD_LONG)) {
+        if (peek(1).is(TokenType::PUNCTUATOR_DOT)) {
+            auto expr = parseExpression();
+            if (!expr) return nullptr;
+            return std::make_unique<ExpressionStatement>(std::move(expr), peek().location);
+        }
         advance();
         return parseTypedAssignmentStatement(VarType::LONG);
     } else if (peek().is(TokenType::KEYWORD_FLOAT)) {
+        if (peek(1).is(TokenType::PUNCTUATOR_DOT)) {
+            auto expr = parseExpression();
+            if (!expr) return nullptr;
+            return std::make_unique<ExpressionStatement>(std::move(expr), peek().location);
+        }
         advance();
         return parseTypedAssignmentStatement(VarType::FLOAT);
     } else if (peek().is(TokenType::KEYWORD_DOUBLE)) {
+        if (peek(1).is(TokenType::PUNCTUATOR_DOT)) {
+            auto expr = parseExpression();
+            if (!expr) return nullptr;
+            return std::make_unique<ExpressionStatement>(std::move(expr), peek().location);
+        }
         advance();
         return parseTypedAssignmentStatement(VarType::DOUBLE);
     } else if (peek().is(TokenType::KEYWORD_AUTO)) {
@@ -1998,7 +2018,9 @@ std::unique_ptr<Expression> Parser::parsePrimary() {
         // 支持 block.function() 语法（使用点号）
         if (consume(TokenType::PUNCTUATOR_DOT)) {
             blockName = name;
-            if (!consume(TokenType::IDENTIFIER)) {
+            // The member name may itself be a keyword-like token — notably
+            // `cstr.string(...)`, where `string` lexes as KEYWORD_STRING.
+            if (!consume(TokenType::IDENTIFIER) && !consume(TokenType::KEYWORD_STRING)) {
                 addError("Expected function name after block name '.'");
                 return nullptr;
             }

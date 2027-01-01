@@ -42,6 +42,21 @@ public:
         for (const auto& mod : program->modules) {
             collectModuleFunctions(mod.get());
         }
+
+        // FFI declarations are extern symbols resolved by the linker — they
+        // are callable by bare name even though no module defines a body.
+        for (const auto& ffi : program->ffiBlocks) {
+            for (const auto& decl : ffi.declarations) {
+                FunctionInfo info;
+                info.name = decl.name;
+                info.ns = "";
+                info.moduleName = ffi.libraryName;
+                info.paramCount = static_cast<int>(decl.params.size());
+                info.isPublic = false;
+                info.location = decl.location;
+                allFunctions[decl.name] = info;
+            }
+        }
         
         for (const auto& mod : program->modules) {
             if (!analyzeModule(mod.get())) {
@@ -274,7 +289,7 @@ private:
         
         if (call->name == "input") {
             if (call->args.size() > 1) {
-                errors.push_back("input() takes at most one argument (the prompt) at line " + 
+                errors.push_back("input() takes at most one argument (the prompt) at line " +
                     std::to_string(call->location.line));
                 return false;
             }
@@ -285,7 +300,41 @@ private:
             }
             return true;
         }
-        
+
+        // FFI memory builtins (compiler-generated IR — no #ffi declaration
+        // and no user function definition exists for them):
+        //   mem.alloc / mem.free / mem.set / mem.copy   (dotted call, ns="mem")
+        //   cstr.string / cstr.length                   (dotted call, ns="cstr")
+        //   int.load / int.store / long.* / float.* / double.*  (bare "int.load" form)
+        //   fnptr(fn_name)
+        if (!call->ns.empty()) {
+            if ((call->ns == "mem" &&
+                 (call->name == "alloc" || call->name == "free" ||
+                  call->name == "set" || call->name == "copy")) ||
+                (call->ns == "cstr" &&
+                 (call->name == "string" || call->name == "length"))) {
+                for (const auto& arg : call->args) {
+                    if (!analyzeExpression(arg.get())) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        } else {
+            if (call->name == "fnptr" ||
+                call->name == "int.load" || call->name == "int.store" ||
+                call->name == "long.load" || call->name == "long.store" ||
+                call->name == "float.load" || call->name == "float.store" ||
+                call->name == "double.load" || call->name == "double.store") {
+                for (const auto& arg : call->args) {
+                    if (!analyzeExpression(arg.get())) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+
         if (!call->ns.empty()) {
             // Check for reserved namespace
             if (NamespacePolicy::isReserved(call->ns)) {
