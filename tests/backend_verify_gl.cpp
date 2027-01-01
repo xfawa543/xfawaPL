@@ -338,7 +338,10 @@ int main(int argc, char* argv[]) {
     glFinish();
 
     std::vector<uint32_t> gpuPixels(kRenderW * kRenderH, 0);
-    glReadPixels(0, 0, kRenderW, kRenderH, GL_BGRA, GL_UNSIGNED_BYTE, gpuPixels.data());
+    // GL_RGBA readback: bytes R,G,B,A per pixel → little-endian uint32
+    // 0xAABBGGRR — exactly the CPU reference buffer format. (GL_BGRA would
+    // produce 0xAARRGGBB and swap red/blue.)
+    glReadPixels(0, 0, kRenderW, kRenderH, GL_RGBA, GL_UNSIGNED_BYTE, gpuPixels.data());
 
     // glReadPixels rows are bottom-up — flip to top-down to match the CPU
     // buffer orientation before hashing/comparing.
