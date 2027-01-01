@@ -58,7 +58,7 @@
         int[] fib = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         my_fibonacci(fib, 10)
 
-        print("Fibonacci: ", )
+        print("Fibonacci:")
         for (int i = 0; i < 10; i++) {
             print("  fib[" + string(i) + "] = " + string(fib[i]))
         }

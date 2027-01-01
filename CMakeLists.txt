@@ -239,6 +239,20 @@ if(UNIX AND NOT APPLE)
         RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/internal"
         RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/internal"
     )
+
+    # Real GPU-path verification: same scene, but the second render goes
+    # through an actual GLX context (fullscreen-triangle fragment shader that
+    # re-implements the reference march in GLSL). Requires a display — run
+    # under xvfb-run in CI. Links libxgraphics for the XrPlatform window +
+    # GLX context, and OpenGL for the GL entry points.
+    add_executable(backend_verify_gl tests/backend_verify_gl.cpp)
+    target_include_directories(backend_verify_gl PRIVATE ${CMAKE_SOURCE_DIR}/src/rendercore)
+    target_link_libraries(backend_verify_gl PRIVATE xgraphics OpenGL::GL)
+    set_target_properties(backend_verify_gl PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/internal"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/internal"
+    )
 endif()
 
 # xruntime -- the freestanding runtime linked into every generated program:

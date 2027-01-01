@@ -1,0 +1,71 @@
+// ffi_builtins.xf — end-to-end test for the FFI memory builtins and fnptr.
+//
+// Exercised here:
+//   mem.alloc / mem.free / mem.set / mem.copy   (libc malloc/free/memset/memcpy)
+//   int.store / int.load / long.store / long.load
+//   float.store / float.load / double.store / double.load
+//   cstr.string / cstr.length                   (strdup / strlen)
+//   fnptr(fn_name) + libc qsort                 (C callback into xfawa code)
+//
+// Build & run (CI does exactly this):
+//   ./build/xfawac tests/ffi_demo/ffi_builtins.xf -o ffi_builtins
+//   ./ffi_builtins
+
+#ffi libc {
+    fn qsort(base: ptr, nmemb: int, size: int, compar: fnptr) -> void
+}
+
+#ffi_builtins_test {
+    // qsort comparator: C calls back into xfawa through a fnptr.
+    fn compare_ints(ptr a, ptr b) -> int {
+        int x = int.load(a, 0)
+        int y = int.load(b, 0)
+        return x - y
+    }
+
+    fn main() {
+        // ---- int / long roundtrip through raw memory ----
+        ptr buf = mem.alloc(16)
+        mem.set(buf, 0, 16)
+        int.store(buf, 0, 42)
+        int.store(buf, 4, -7)
+        long.store(buf, 8, 123456789012)
+        print("int.load: " + string(int.load(buf, 0)) + ", " + string(int.load(buf, 4)))
+        print("long.load: " + string(long.load(buf, 8)))
+
+        // ---- float / double roundtrip ----
+        float.store(buf, 0, 1.25)
+        print("float.load: " + string(float.load(buf, 0)))
+        double.store(buf, 0, 2.5)
+        print("double.load: " + string(double.load(buf, 0)))
+
+        // ---- cstr: build "hello" in raw memory, then read it back ----
+        // 'h'=104 'e'=101 'l'=108 'l'=108 → "hell" as one little-endian int
+        // = 104 + 101*256 + 108*65536 + 108*16777216 = 1819043176; then "o\0".
+        ptr msg = mem.alloc(8)
+        int.store(msg, 0, 1819043176)
+        int.store(msg, 4, 111)
+        string s = cstr.string(msg)
+        print("cstr.string: " + s)
+        print("cstr.length: " + string(cstr.length(msg)))
+
+        // ---- mem.copy ----
+        ptr dst = mem.alloc(8)
+        mem.copy(dst, msg, 8)
+        print("mem.copy: " + cstr.string(dst))
+
+        // ---- fnptr + libc qsort: sort three ints living in raw memory ----
+        ptr arr = mem.alloc(12)
+        int.store(arr, 0, 5)
+        int.store(arr, 4, 2)
+        int.store(arr, 8, 9)
+        qsort(arr, 3, 4, fnptr(compare_ints))
+        print("qsorted: " + string(int.load(arr, 0)) + "," + string(int.load(arr, 4)) + "," + string(int.load(arr, 8)))
+
+        mem.free(buf)
+        mem.free(msg)
+        mem.free(dst)
+        mem.free(arr)
+        print("=== FFI builtins OK ===")
+    }
+}

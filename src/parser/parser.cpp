@@ -1027,6 +1027,11 @@ std::unique_ptr<Function> Parser::parseFunction() {
                     case TokenType::KEYWORD_DOUBLE: return VarType::DOUBLE;
                     case TokenType::KEYWORD_BOOL: return VarType::BOOL;
                     case TokenType::KEYWORD_STRING: return VarType::STRING;
+                    // Pointers are legal parameter types — required for
+                    // C-callback signatures like qsort comparators:
+                    //   fn compare_ints(ptr a, ptr b) -> int { ... }
+                    case TokenType::KEYWORD_PTR: return VarType::PTR;
+                    case TokenType::KEYWORD_FNPTR: return VarType::FNPTR;
                     default: return VarType::UNKNOWN;
                 }
             };
@@ -1849,6 +1854,36 @@ std::unique_ptr<Expression> Parser::parsePrimary() {
                 auto inputCall = std::make_unique<CallExpression>("input", std::move(inputArgs), peek(-1).location);
                 return std::make_unique<ConversionExpression>(targetType, std::move(inputCall), peek(-1).location);
             }
+            // Typed memory builtins: int.load(p, byteOffset), int.store(p, byteOffset, v),
+            // and the long/float/double variants. These arrive in codegen as a
+            // CallExpression named "int.load" etc. (no namespace), which lowers
+            // them to plain load/store IR — no #ffi declaration needed.
+            if (peek(1).is(TokenType::PUNCTUATOR_DOT) &&
+                peek(2).is(TokenType::IDENTIFIER) &&
+                (peek(2).text == "load" || peek(2).text == "store") &&
+                peek(3).is(TokenType::PUNCTUATOR_LPAREN)) {
+                std::string typeName = peek().text;   // "int" | "long" | "float" | "double" | ...
+                std::string opName = peek(2).text;    // "load" | "store"
+                advance();  // type keyword
+                advance();  // '.'
+                advance();  // load / store
+                advance();  // '('
+                std::vector<std::unique_ptr<Expression>> memArgs;
+                if (!peek().is(TokenType::PUNCTUATOR_RPAREN)) {
+                    while (true) {
+                        auto arg = parseExpression();
+                        if (!arg) return nullptr;
+                        memArgs.push_back(std::move(arg));
+                        if (consume(TokenType::PUNCTUATOR_COMMA)) continue;
+                        break;
+                    }
+                }
+                if (!consume(TokenType::PUNCTUATOR_RPAREN)) {
+                    addError("Expected ')' after " + typeName + "." + opName + " arguments");
+                    return nullptr;
+                }
+                return std::make_unique<CallExpression>(typeName + "." + opName, std::move(memArgs), peek(-1).location);
+            }
         }
     }
     
@@ -1914,6 +1949,35 @@ std::unique_ptr<Expression> Parser::parsePrimary() {
         }
         
         return std::make_unique<CallExpression>("input", std::move(args), loc);
+    }
+
+    // fnptr(fn_name) — take the address of a user-defined or FFI-declared
+    // function, producing a callable pointer that can be passed to C
+    // (e.g. qsort(data, n, size, fnptr(compare))). 'fnptr' is a lexer keyword,
+    // so it must be handled here and not in the identifier branch. The
+    // codegen layer resolves the name against the module's functions.
+    if (consume(TokenType::KEYWORD_FNPTR)) {
+        SourceLocation loc = peek(-1).location;
+        if (!consume(TokenType::PUNCTUATOR_LPAREN)) {
+            addError("Expected '(' after 'fnptr'");
+            return nullptr;
+        }
+        std::string targetName;
+        if (consume(TokenType::IDENTIFIER)) {
+            targetName = peek(-1).text;
+        } else if (consume(TokenType::STRING_LITERAL)) {
+            targetName = peek(-1).text;
+        } else {
+            addError("fnptr() expects a function name");
+            return nullptr;
+        }
+        if (!consume(TokenType::PUNCTUATOR_RPAREN)) {
+            addError("Expected ')' after fnptr argument");
+            return nullptr;
+        }
+        std::vector<std::unique_ptr<Expression>> args;
+        args.push_back(std::make_unique<StringLiteral>(targetName, loc));
+        return std::make_unique<CallExpression>("fnptr", std::move(args), loc);
     }
     
     if (consume(TokenType::PUNCTUATOR_LPAREN)) {

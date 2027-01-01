@@ -458,6 +458,209 @@ llvm::Value* LLVMCodegen::codegen(BinaryOp* expr) {
 }
 
 llvm::Value* LLVMCodegen::codegen(CallExpression* expr) {
+    // =====================================================================
+    // FFI memory / cstring / fnptr builtins.
+    //
+    // Four syntactic forms reach this point (see parser.cpp):
+    //   * `mem.alloc(...)` etc.   → CallExpression{ns="mem",   name="alloc"}  (dotted call)
+    //   * `cstr.string(...)` etc. → CallExpression{ns="cstr",  name="string"} (dotted call)
+    //   * `int.load(...)` etc.    → CallExpression{ns="",      name="int.load"} (type-keyword dotted call)
+    //   * `fnptr(fn_name)`        → CallExpression{ns="",      name="fnptr"}
+    //
+    // All are lowered inline to LLVM IR (loads/stores, calls into libc) and
+    // need no #ffi declaration. Byte offsets match the docs: *(T*)(p + off).
+    // =====================================================================
+    {
+        const std::string& n = expr->name;
+        const std::string& ns = expr->ns;
+
+        // ---- fnptr(fn_name): function reference → callable pointer ----
+        if (ns.empty() && n == "fnptr") {
+            if (expr->args.size() != 1) {
+                addError("fnptr() takes exactly one argument: the function name");
+                return nullptr;
+            }
+            std::string targetName;
+            if (auto* var = dynamic_cast<VariableExpression*>(expr->args[0].get())) {
+                targetName = var->name;
+            } else if (auto* lit = dynamic_cast<StringLiteral*>(expr->args[0].get())) {
+                targetName = lit->value;
+            } else {
+                addError("fnptr() argument must be a function name");
+                return nullptr;
+            }
+            llvm::Function* fn = module->getFunction(targetName);
+            if (!fn) {
+                // Block-scoped functions are emitted as "block:name" — accept a
+                // unique colon-suffix match (same rule as the general call path).
+                for (auto& f : module->getFunctionList()) {
+                    std::string fname = f.getName().str();
+                    size_t colonPos = fname.rfind(':');
+                    if (colonPos != std::string::npos && fname.substr(colonPos + 1) == targetName) {
+                        fn = &f;
+                        break;
+                    }
+                }
+            }
+            if (!fn) {
+                addError("fnptr: unknown function '" + targetName + "'");
+                return nullptr;
+            }
+            // The function pointer value (opaque ptr). Passing it to a C
+            // function declared with an `fnptr` parameter is a no-op coercion.
+            return fn;
+        }
+
+        // ---- mem.*: alloc / free / set / copy ----
+        if (ns == "mem") {
+            if (n == "alloc") {
+                if (expr->args.size() != 1) {
+                    addError("mem.alloc(size) takes 1 argument");
+                    return nullptr;
+                }
+                llvm::Value* size = codegen(expr->args[0].get());
+                if (!size) return nullptr;
+                if (size->getType()->isPointerTy()) {
+                    addError("mem.alloc(size): size must be an integer");
+                    return nullptr;
+                }
+                llvm::Function* mallocFn = getOrDeclareFunction("malloc",
+                    llvm::FunctionType::get(builder.getPtrTy(), {builder.getInt64Ty()}, false));
+                return builder.CreateCall(mallocFn, {coerceValue(size, builder.getInt64Ty())}, "mem.alloc");
+            }
+            if (n == "free") {
+                if (expr->args.size() != 1) {
+                    addError("mem.free(p) takes 1 argument");
+                    return nullptr;
+                }
+                llvm::Value* p = codegen(expr->args[0].get());
+                if (!p) return nullptr;
+                llvm::Function* freeFn = getOrDeclareFunction("free",
+                    llvm::FunctionType::get(llvm::Type::getVoidTy(context), {builder.getPtrTy()}, false));
+                return builder.CreateCall(freeFn, {coerceValue(p, builder.getPtrTy())}, "mem.free");
+            }
+            if (n == "set") {
+                // mem.set(p, val, size) → memset(p, (int)val, (size_t)size)
+                if (expr->args.size() != 3) {
+                    addError("mem.set(p, val, size) takes 3 arguments");
+                    return nullptr;
+                }
+                llvm::Value* p = codegen(expr->args[0].get());
+                if (!p) return nullptr;
+                llvm::Value* val = codegen(expr->args[1].get());
+                if (!val) return nullptr;
+                llvm::Value* size = codegen(expr->args[2].get());
+                if (!size) return nullptr;
+                llvm::Function* memsetFn = getOrDeclareFunction("memset",
+                    llvm::FunctionType::get(builder.getPtrTy(),
+                        {builder.getPtrTy(), builder.getInt32Ty(), builder.getInt64Ty()}, false));
+                return builder.CreateCall(memsetFn,
+                    {coerceValue(p, builder.getPtrTy()),
+                     coerceValue(val, builder.getInt32Ty()),
+                     coerceValue(size, builder.getInt64Ty())}, "mem.set");
+            }
+            if (n == "copy") {
+                // mem.copy(dst, src, n) → memcpy(dst, src, (size_t)n)
+                if (expr->args.size() != 3) {
+                    addError("mem.copy(dst, src, n) takes 3 arguments");
+                    return nullptr;
+                }
+                llvm::Value* dst = codegen(expr->args[0].get());
+                if (!dst) return nullptr;
+                llvm::Value* src = codegen(expr->args[1].get());
+                if (!src) return nullptr;
+                llvm::Value* len = codegen(expr->args[2].get());
+                if (!len) return nullptr;
+                llvm::Function* memcpyFn = getOrDeclareFunction("memcpy",
+                    llvm::FunctionType::get(builder.getPtrTy(),
+                        {builder.getPtrTy(), builder.getPtrTy(), builder.getInt64Ty()}, false));
+                return builder.CreateCall(memcpyFn,
+                    {coerceValue(dst, builder.getPtrTy()),
+                     coerceValue(src, builder.getPtrTy()),
+                     coerceValue(len, builder.getInt64Ty())}, "mem.copy");
+            }
+            addError("Unknown mem builtin: mem." + n);
+            return nullptr;
+        }
+
+        // ---- cstr.*: string / length ----
+        if (ns == "cstr") {
+            if (n == "string") {
+                // cstr.string(p): adopt a NUL-terminated C string as a xfawa
+                // string. strdup so the result is a xfawa-owned heap buffer.
+                if (expr->args.size() != 1) {
+                    addError("cstr.string(p) takes 1 argument");
+                    return nullptr;
+                }
+                llvm::Value* p = codegen(expr->args[0].get());
+                if (!p) return nullptr;
+                llvm::Function* strdupFn = getOrDeclareFunction("strdup",
+                    llvm::FunctionType::get(builder.getPtrTy(), {builder.getPtrTy()}, false));
+                return builder.CreateCall(strdupFn, {coerceValue(p, builder.getPtrTy())}, "cstr.string");
+            }
+            if (n == "length") {
+                // cstr.length(p) → strlen(p), truncated to xfawa's int.
+                if (expr->args.size() != 1) {
+                    addError("cstr.length(p) takes 1 argument");
+                    return nullptr;
+                }
+                llvm::Value* p = codegen(expr->args[0].get());
+                if (!p) return nullptr;
+                llvm::Function* strlenFn = getOrDeclareFunction("strlen",
+                    llvm::FunctionType::get(builder.getInt64Ty(), {builder.getPtrTy()}, false));
+                llvm::Value* len = builder.CreateCall(strlenFn, {coerceValue(p, builder.getPtrTy())}, "cstr.length");
+                return builder.CreateTrunc(len, builder.getInt32Ty(), "cstr.length.i32");
+            }
+            addError("Unknown cstr builtin: cstr." + n);
+            return nullptr;
+        }
+
+        // ---- typed loads/stores: int.load / long.load / float.load / double.load / *.store ----
+        if (ns.empty() && n.size() > 6 &&
+            (n.compare(n.size() - 5, 5, ".load") == 0 || n.compare(n.size() - 6, 6, ".store") == 0)) {
+            std::string typeName = n.substr(0, n.find('.'));
+            bool isStore = (n.compare(n.size() - 6, 6, ".store") == 0);
+            llvm::Type* elemTy = nullptr;
+            if (typeName == "int")         elemTy = builder.getInt32Ty();
+            else if (typeName == "long")   elemTy = builder.getInt64Ty();
+            else if (typeName == "float")  elemTy = builder.getFloatTy();
+            else if (typeName == "double") elemTy = builder.getDoubleTy();
+            if (!elemTy) {
+                addError("Unknown typed memory builtin: " + n + " (supported: int/long/float/double)");
+                return nullptr;
+            }
+            size_t wantArgs = isStore ? 3 : 2;
+            if (expr->args.size() != wantArgs) {
+                addError(n + " takes " + (isStore ? "3" : "2") +
+                         " arguments (ptr, byteOffset" + (isStore ? ", value" : "") + ")");
+                return nullptr;
+            }
+            llvm::Value* p = codegen(expr->args[0].get());
+            if (!p) return nullptr;
+            llvm::Value* off = codegen(expr->args[1].get());
+            if (!off) return nullptr;
+            if (!p->getType()->isPointerTy()) {
+                addError(n + ": first argument must be a pointer");
+                return nullptr;
+            }
+            llvm::Value* off64 = coerceValue(off, builder.getInt64Ty());
+            if (off64->getType()->isPointerTy()) {
+                addError(n + ": offset must be an integer");
+                return nullptr;
+            }
+            // Byte-wise GEP: the offset is in bytes per the docs.
+            llvm::Value* addr = builder.CreateGEP(builder.getInt8Ty(),
+                coerceValue(p, builder.getPtrTy()), off64, n + ".addr");
+            if (!isStore) {
+                return builder.CreateLoad(elemTy, addr, n);
+            }
+            llvm::Value* v = codegen(expr->args[2].get());
+            if (!v) return nullptr;
+            builder.CreateStore(coerceValue(v, elemTy), addr);
+            return v;  // store evaluates to the stored value
+        }
+    }
+
     if (expr->name == "rnd") {
         usesRandomBuiltin = true;
         if (expr->args.size() == 1) {
