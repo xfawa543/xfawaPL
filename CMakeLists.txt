@@ -188,10 +188,21 @@ if(UNIX AND NOT APPLE)
     )
 
     # Smoke test: links against libxgraphics.so and exercises the core ABI
-    # (window create + present + event pump). Run under Xvfb in CI.
+    # (window create + a few frames). Run under Xvfb in CI.
     add_executable(xgraphics_smoke tests/xgraphics_smoke.cpp)
     target_link_libraries(xgraphics_smoke PRIVATE xgraphics)
     set_target_properties(xgraphics_smoke PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/internal"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/internal"
+    )
+
+    # Cross-backend verification: renders the same test scene through the CPU
+    # reference march and (later) the GPU pipeline, saves BMPs, compares hashes.
+    # Pure math + stdio — no platform or GL dependency.
+    add_executable(backend_verify tests/backend_verify.cpp)
+    target_include_directories(backend_verify PRIVATE ${CMAKE_SOURCE_DIR}/src/rendercore)
+    set_target_properties(backend_verify PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
         RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/internal"
         RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/internal"
