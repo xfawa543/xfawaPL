@@ -55,19 +55,19 @@ if(UNIX AND NOT APPLE)
     find_library(LVD_COMMON_LIB lldCommon HINTS ${LLVM_LIBRARY_DIRS})
     find_library(LVD_OPTION_LIB LLVMOption HINTS ${LLVM_LIBRARY_DIRS})
     find_library(LVD_LTO_LIB LTO HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_MC_LIB MC HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_OBJ_LIB Object HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_BINARYFORMAT_LIB BinaryFormat HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_DEBUGINFO_DWARF_LIB DebugInfoDWARF HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_ASMPARSER_LIB AsmParser HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_BITREADER_LIB BitReader HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_BITWRITER_LIB BitWriter HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_LINKER_LIB Linker HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_IRREADER_LIB IRReader HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_TARGET_LIB Target HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_TARGETPARSER_LIB TargetParser HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_REMARKS_LIB Remarks HINTS ${LLVM_LIBRARY_DIRS})
-    find_library(LVD_EXTENSIONS_LIB Extensions HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_MC_LIB LLVMMC HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_OBJ_LIB LLVMObject HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_BINARYFORMAT_LIB LLVMBinaryFormat HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_DEBUGINFO_DWARF_LIB LLVMDebugInfoDWARF HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_ASMPARSER_LIB LLVMAsmParser HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_BITREADER_LIB LLVMBitReader HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_BITWRITER_LIB LLVMBitWriter HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_LINKER_LIB LLVMLinker HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_IRREADER_LIB LLVMIRReader HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_TARGET_LIB LLVMTarget HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_TARGETPARSER_LIB LLVMTargetParser HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_REMARKS_LIB LLVMRemarks HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_EXTENSIONS_LIB LLVMExtensions HINTS ${LLVM_LIBRARY_DIRS})
     if(LVD_ELF_LIB AND LVD_COMMON_LIB)
         message(STATUS "Found lld ELF: ${LVD_ELF_LIB}")
         message(STATUS "Found lld Common: ${LVD_COMMON_LIB}")
@@ -317,24 +317,16 @@ elseif(UNIX)
     target_link_libraries(xfawac ${CMAKE_DL_LIBS})
     # lld ELF + all its LLVM dependencies for in-process linking
     if(LVD_ELF_LIB AND LVD_COMMON_LIB)
-        target_link_libraries(xfawac
-            ${LVD_ELF_LIB}
-            ${LVD_COMMON_LIB}
-            ${LVD_OPTION_LIB}
-            ${LVD_LTO_LIB}
-            ${LVD_MC_LIB}
-            ${LVD_OBJ_LIB}
-            ${LVD_BINARYFORMAT_LIB}
-            ${LVD_DEBUGINFO_DWARF_LIB}
-            ${LVD_ASMPARSER_LIB}
-            ${LVD_BITREADER_LIB}
-            ${LVD_BITWRITER_LIB}
-            ${LVD_LINKER_LIB}
-            ${LVD_IRREADER_LIB}
-            ${LVD_TARGET_LIB}
-            ${LVD_TARGETPARSER_LIB}
-            ${LVD_REMARKS_LIB}
-            ${LVD_EXTENSIONS_LIB}
-        )
+        foreach(LVD_LIB ${LVD_ELF_LIB} ${LVD_COMMON_LIB} ${LVD_OPTION_LIB} ${LVD_LTO_LIB}
+                        ${LVD_MC_LIB} ${LVD_OBJ_LIB} ${LVD_BINARYFORMAT_LIB}
+                        ${LVD_DEBUGINFO_DWARF_LIB} ${LVD_ASMPARSER_LIB}
+                        ${LVD_BITREADER_LIB} ${LVD_BITWRITER_LIB}
+                        ${LVD_LINKER_LIB} ${LVD_IRREADER_LIB}
+                        ${LVD_TARGET_LIB} ${LVD_TARGETPARSER_LIB}
+                        ${LVD_REMARKS_LIB} ${LVD_EXTENSIONS_LIB})
+            if(LVD_LIB AND NOT LVD_LIB MATCHES "NOTFOUND")
+                target_link_libraries(xfawac ${LVD_LIB})
+            endif()
+        endforeach()
     endif()
 endif()
