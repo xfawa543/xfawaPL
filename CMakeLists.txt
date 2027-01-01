@@ -315,18 +315,26 @@ if(MSVC)
 elseif(UNIX)
     # os_posix.cpp uses dlopen (in libc since glibc 2.34; link dl for older ones)
     target_link_libraries(xfawac ${CMAKE_DL_LIBS})
-    # lld ELF + all its LLVM dependencies for in-process linking
+    # lld ELF + all its LLVM dependencies for in-process linking.
+    # GNU ld resolves static archives in a single left-to-right pass, but lldELF
+    # references symbols from LLVM libs that only appear earlier on the link
+    # line (Core/Support), so the whole set — llvm_libs included — is wrapped
+    # in --start-group/--end-group, which makes ld rescan until every
+    # reference is satisfied, independent of ordering.
     if(LVD_ELF_LIB AND LVD_COMMON_LIB)
+        set(LVD_ALL_LIBS "")
         foreach(LVD_LIB ${LVD_ELF_LIB} ${LVD_COMMON_LIB} ${LVD_OPTION_LIB} ${LVD_LTO_LIB}
                         ${LVD_MC_LIB} ${LVD_OBJ_LIB} ${LVD_BINARYFORMAT_LIB}
                         ${LVD_DEBUGINFO_DWARF_LIB} ${LVD_ASMPARSER_LIB}
                         ${LVD_BITREADER_LIB} ${LVD_BITWRITER_LIB}
                         ${LVD_LINKER_LIB} ${LVD_IRREADER_LIB}
                         ${LVD_TARGET_LIB} ${LVD_TARGETPARSER_LIB}
-                        ${LVD_REMARKS_LIB} ${LVD_EXTENSIONS_LIB})
+                        ${LVD_REMARKS_LIB} ${LVD_EXTENSIONS_LIB}
+                        ${llvm_libs})
             if(LVD_LIB AND NOT LVD_LIB MATCHES "NOTFOUND")
-                target_link_libraries(xfawac ${LVD_LIB})
+                list(APPEND LVD_ALL_LIBS ${LVD_LIB})
             endif()
         endforeach()
+        target_link_libraries(xfawac -Wl,--start-group ${LVD_ALL_LIBS} -Wl,--end-group)
     endif()
 endif()
