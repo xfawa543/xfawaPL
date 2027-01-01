@@ -50,8 +50,24 @@ llvm_map_components_to_libnames(llvm_libs support core X86Info X86AsmParser X86C
 # On Windows: lldCOFF (already linked separately)
 # On Linux: lldELF (replaces external cc dependency)
 if(UNIX AND NOT APPLE)
+    # lld + its LLVM dependencies for in-process ELF linking
     find_library(LVD_ELF_LIB lldELF HINTS ${LLVM_LIBRARY_DIRS})
     find_library(LVD_COMMON_LIB lldCommon HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_OPTION_LIB LLVMOption HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_LTO_LIB LTO HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_MC_LIB MC HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_OBJ_LIB Object HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_BINARYFORMAT_LIB BinaryFormat HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_DEBUGINFO_DWARF_LIB DebugInfoDWARF HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_ASMPARSER_LIB AsmParser HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_BITREADER_LIB BitReader HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_BITWRITER_LIB BitWriter HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_LINKER_LIB Linker HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_IRREADER_LIB IRReader HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_TARGET_LIB Target HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_TARGETPARSER_LIB TargetParser HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_REMARKS_LIB Remarks HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_EXTENSIONS_LIB Extensions HINTS ${LLVM_LIBRARY_DIRS})
     if(LVD_ELF_LIB AND LVD_COMMON_LIB)
         message(STATUS "Found lld ELF: ${LVD_ELF_LIB}")
         message(STATUS "Found lld Common: ${LVD_COMMON_LIB}")
@@ -299,8 +315,26 @@ if(MSVC)
 elseif(UNIX)
     # os_posix.cpp uses dlopen (in libc since glibc 2.34; link dl for older ones)
     target_link_libraries(xfawac ${CMAKE_DL_LIBS})
-    # lld ELF for in-process linking (replaces system cc dependency)
+    # lld ELF + all its LLVM dependencies for in-process linking
     if(LVD_ELF_LIB AND LVD_COMMON_LIB)
-        target_link_libraries(xfawac ${LVD_ELF_LIB} ${LVD_COMMON_LIB})
+        target_link_libraries(xfawac
+            ${LVD_ELF_LIB}
+            ${LVD_COMMON_LIB}
+            ${LVD_OPTION_LIB}
+            ${LVD_LTO_LIB}
+            ${LVD_MC_LIB}
+            ${LVD_OBJ_LIB}
+            ${LVD_BINARYFORMAT_LIB}
+            ${LVD_DEBUGINFO_DWARF_LIB}
+            ${LVD_ASMPARSER_LIB}
+            ${LVD_BITREADER_LIB}
+            ${LVD_BITWRITER_LIB}
+            ${LVD_LINKER_LIB}
+            ${LVD_IRREADER_LIB}
+            ${LVD_TARGET_LIB}
+            ${LVD_TARGETPARSER_LIB}
+            ${LVD_REMARKS_LIB}
+            ${LVD_EXTENSIONS_LIB}
+        )
     endif()
 endif()
