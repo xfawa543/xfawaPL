@@ -1,12 +1,8 @@
 name: linux-build
 
-# Linux CI: builds the xfawac compiler (console language) AND the xgraphics
-# Linux port (X11 + GLX walking skeleton), then smoke-tests both.
-#
-# - xfawac: console-language compiler; windowed programs are enabled on Linux
-#   as the xgraphics port matures (docs/XRGRAPHICS_LINUX_PORT_PLAN.md).
-# - xgraphics: platform-abstraction runtime (XrPlatform) + X11/GLX platform
-#   layer. Smoke test runs under Xvfb (Mesa llvmpipe software GL).
+# Linux CI: builds xfawac (compiler) AND xgraphics (X11+GLX) AND backend_verify.
+# Downloads pre-built LLVM with lld from xfawaPL_LLVM_build releases.
+# In-process ELF linking via lld::elf::link() — zero gcc dependency for linking.
 
 on:
   push:
@@ -27,12 +23,15 @@ jobs:
         with:
           ref: clean-publish
 
-      - name: Download LLVM release
+      - name: Download LLVM + lld release
         run: |
-          curl -L -o llvm-linux-x64.zip \
-            "https://github.com/xfawa543/xfawaPL_LLVM_build/releases/download/v1.0.0-linux/llvm-linux-x64.zip"
-          unzip -q llvm-linux-x64.zip
+          curl -L -o llvm-linux-x64-lld.tar.gz \
+            "https://github.com/xfawa543/xfawaPL_LLVM_build/releases/download/v1.1.0-linux-lld/llvm-linux-x64-lld.tar.gz"
+          mkdir -p llvm-linux
+          tar -xzf llvm-linux-x64-lld.tar.gz -C llvm-linux
           ls -lh llvm-linux/lib/cmake/llvm/LLVMConfig.cmake
+          echo "--- lld libraries ---"
+          ls -lh llvm-linux/lib/liblld*.a
 
       - name: Install X11 / GL / Xvfb (xgraphics)
         run: |
@@ -45,7 +44,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_DIR="${{ github.workspace }}/llvm-linux/lib/cmake/llvm"
 
-      - name: Build (xfawac + xgraphics + smoke test)
+      - name: Build (xfawac + xgraphics + smoke test + backend_verify)
         run: cmake --build build -j"$(nproc)"
 
       - name: Find and prepare runtime library
@@ -102,19 +101,6 @@ jobs:
           echo "---- Verification output files ----"
           ls -lh verify_output/
 
-      - name: Upload verification BMPs
-        uses: actions/upload-artifact@v4
-        with:
-          name: backend-verify-bmps
-          path: verify_output/*.bmp
-          if-no-files-found: warn
-
-      - name: Locate xgraphics artifacts
-        run: |
-          echo "Searching for xgraphics build products..."
-          find build -name "libxgraphics.so" -type f
-          find build -name "xgraphics_smoke" -type f
-
       - name: Upload artifacts (compiler)
         uses: actions/upload-artifact@v4
         with:
@@ -129,4 +115,11 @@ jobs:
         with:
           name: xgraphics-linux-x64
           path: build/**/libxgraphics.so
+          if-no-files-found: warn
+
+      - name: Upload verification BMPs
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-verify-bmps
+          path: verify_output/*.bmp
           if-no-files-found: warn
