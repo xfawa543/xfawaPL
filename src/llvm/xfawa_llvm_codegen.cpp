@@ -35,6 +35,9 @@
 #if defined(_WIN32)
 #include <lld/Common/Driver.h>
 LLD_HAS_DRIVER(coff)
+#elif defined(__linux__)
+#include <lld/Common/Driver.h>
+LLD_HAS_DRIVER(elf)
 #endif
 
 #include "xfawa_llvm_codegen_internal.h"
@@ -1279,8 +1282,11 @@ bool LLVMCodegen::linkExecutable(const std::string& objFile, const std::string& 
 
     return true;
 #else
-    // Linux: the system cc links libc + crt and resolves the ELF entry
-    // from main; the freestanding xruntime supplies printf/malloc/math/etc.
+    // Linux: in-process ELF linking via lld::elf::link() — same philosophy as
+    // the Windows lld::coff::link() path. Zero external linker dependency.
+    //
+    // The system crt (crt1.o, libc) resolves the ELF entry from main;
+    // the freestanding xruntime supplies printf/malloc/math/etc.
     // Windowed programs additionally link libxgraphics.so (dynamic).
     std::filesystem::path exeDir(os::exeDir());
     if (exeDir.empty()) {
@@ -1292,23 +1298,34 @@ bool LLVMCodegen::linkExecutable(const std::string& objFile, const std::string& 
         addError("xfawa runtime component missing. Please reinstall xfawa.");
         return false;
     }
-    std::string cmd = "cc \"" + objFile + "\" \"" + rtLib.string() + "\"";
-    // Append FFI --link libraries: -l<name> for each.
+
+    // Build lld command-line arguments (same format as lld -flavor elf).
+    std::vector<std::string> argStorage;
+    argStorage.push_back("lld");         // argv[0] (ignored by lld elf driver)
+    argStorage.push_back(objFile);
+    argStorage.push_back(rtLib.string());
+
+    // System libraries needed for ELF linking.
+    argStorage.push_back("-lc");
+    argStorage.push_back("-lm");
+    argStorage.push_back("-dynamic-linker");
+    argStorage.push_back("/lib64/ld-linux-x86-64.so.2");
+    argStorage.push_back("/usr/lib/x86_64-linux-gnu/crt1.o");
+    argStorage.push_back("/usr/lib/x86_64-linux-gnu/crti.o");
+    argStorage.push_back("/usr/lib/x86_64-linux-gnu/crtn.o");
+
+    // FFI --link libraries.
     for (const auto& lib : linkLibraries) {
-        cmd += " -l" + lib;
+        argStorage.push_back("-l" + lib);
     }
-    cmd += " -o \"" + outFile + "\"";
+
+    // Window programs: link libxgraphics.so (dynamic).
     if (hasWindowStatements) {
-        // Window program: link libxgraphics.so (xr_* rendering ABI).
-        // Search compiler-adjacent internal/ first, then system paths.
         std::filesystem::path xgLib = exeDir / "internal" / "libxgraphics.so";
         if (std::filesystem::exists(xgLib)) {
-            cmd = "cc \"" + objFile + "\" \"" + rtLib.string() + "\" -L\"" +
-                  (exeDir / "internal").string() + "\" -lxgraphics -Wl,-rpath,\"" +
-                  (exeDir / "internal").string() + "\" -o \"" + outFile + "\"";
+            argStorage.push_back((exeDir / "internal" / "libxgraphics.so").string());
         } else {
-            // System-installed xgraphics (e.g. /usr/lib).
-            cmd = "cc \"" + objFile + "\" \"" + rtLib.string() + "\" -lxgraphics -o \"" + outFile + "\"";
+            argStorage.push_back("-lxgraphics");
         }
         // Copy libxgraphics.so next to the output (like the .dll path on Windows).
         std::filesystem::path xgSrc = exeDir / "internal" / "libxgraphics.so";
@@ -1325,11 +1342,38 @@ bool LLVMCodegen::linkExecutable(const std::string& objFile, const std::string& 
             }
         }
     }
-    int rc = std::system(cmd.c_str());
-    if (rc != 0) {
-        addError("linking failed: cc exited with code " + std::to_string(rc));
+
+    // Output file.
+    argStorage.push_back("-o");
+    argStorage.push_back(outFile);
+
+    // Convert to C-compatible argv for lld.
+    std::vector<const char*> args;
+    args.reserve(argStorage.size());
+    for (const auto& arg : argStorage) {
+        args.push_back(arg.c_str());
+    }
+
+    // In-process ELF linking via lld.
+    std::string lldStdout;
+    std::string lldStderr;
+    llvm::raw_string_ostream stdoutStream(lldStdout);
+    llvm::raw_string_ostream stderrStream(lldStderr);
+    bool success = lld::elf::link(args, stdoutStream, stderrStream, false, false);
+    stdoutStream.flush();
+    stderrStream.flush();
+
+    if (!success) {
+        if (!lldStderr.empty()) {
+            addError("lld ELF linking failed: " + lldStderr);
+        } else if (!lldStdout.empty()) {
+            addError("lld ELF linking failed: " + lldStdout);
+        } else {
+            addError("lld ELF linking failed with an unknown error");
+        }
         return false;
     }
+
     return true;
 #endif
 }

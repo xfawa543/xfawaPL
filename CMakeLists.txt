@@ -46,6 +46,20 @@ add_definitions(${LLVM_DEFINITIONS_LIST})
 
 llvm_map_components_to_libnames(llvm_libs support core X86Info X86AsmParser X86CodeGen Analysis Passes TransformUtils ScalarOpts)
 
+# lld ELF libraries for in-process linking (Linux + Windows)
+# On Windows: lldCOFF (already linked separately)
+# On Linux: lldELF (replaces external cc dependency)
+if(UNIX AND NOT APPLE)
+    find_library(LVD_ELF_LIB lldELF HINTS ${LLVM_LIBRARY_DIRS})
+    find_library(LVD_COMMON_LIB lldCommon HINTS ${LLVM_LIBRARY_DIRS})
+    if(LVD_ELF_LIB AND LVD_COMMON_LIB)
+        message(STATUS "Found lld ELF: ${LVD_ELF_LIB}")
+        message(STATUS "Found lld Common: ${LVD_COMMON_LIB}")
+    else()
+        message(STATUS "lld ELF libraries NOT found — linking will use system cc")
+    endif()
+endif()
+
 set(SOURCES
     src/main.cpp
     src/lexer/lexer.cpp
@@ -285,4 +299,8 @@ if(MSVC)
 elseif(UNIX)
     # os_posix.cpp uses dlopen (in libc since glibc 2.34; link dl for older ones)
     target_link_libraries(xfawac ${CMAKE_DL_LIBS})
+    # lld ELF for in-process linking (replaces system cc dependency)
+    if(LVD_ELF_LIB AND LVD_COMMON_LIB)
+        target_link_libraries(xfawac ${LVD_ELF_LIB} ${LVD_COMMON_LIB})
+    endif()
 endif()
