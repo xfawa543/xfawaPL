@@ -1234,13 +1234,9 @@ bool LLVMCodegen::linkExecutable(const std::string& objFile, const std::string& 
 
     return true;
 #else
-    // Linux B1: the system cc links libc + crt and resolves the ELF entry
+    // Linux: the system cc links libc + crt and resolves the ELF entry
     // from main; the freestanding xruntime supplies printf/malloc/math/etc.
-    // Windowed programs are not available yet (xraphics is Windows-only).
-    if (hasWindowStatements) {
-        addError("window / x3d statements are not supported on this platform yet (xraphics is Windows-only for now)");
-        return false;
-    }
+    // Windowed programs additionally link libxgraphics.so (dynamic).
     std::filesystem::path exeDir(os::exeDir());
     if (exeDir.empty()) {
         addError("xfawa runtime component missing. Please reinstall xfawa.");
@@ -1252,6 +1248,33 @@ bool LLVMCodegen::linkExecutable(const std::string& objFile, const std::string& 
         return false;
     }
     std::string cmd = "cc \"" + objFile + "\" \"" + rtLib.string() + "\" -o \"" + outFile + "\"";
+    if (hasWindowStatements) {
+        // Window program: link libxgraphics.so (xr_* rendering ABI).
+        // Search compiler-adjacent internal/ first, then system paths.
+        std::filesystem::path xgLib = exeDir / "internal" / "libxgraphics.so";
+        if (std::filesystem::exists(xgLib)) {
+            cmd = "cc \"" + objFile + "\" \"" + rtLib.string() + "\" -L\"" +
+                  (exeDir / "internal").string() + "\" -lxgraphics -Wl,-rpath,\"" +
+                  (exeDir / "internal").string() + "\" -o \"" + outFile + "\"";
+        } else {
+            // System-installed xgraphics (e.g. /usr/lib).
+            cmd = "cc \"" + objFile + "\" \"" + rtLib.string() + "\" -lxgraphics -o \"" + outFile + "\"";
+        }
+        // Copy libxgraphics.so next to the output (like the .dll path on Windows).
+        std::filesystem::path xgSrc = exeDir / "internal" / "libxgraphics.so";
+        if (std::filesystem::exists(xgSrc)) {
+            std::filesystem::path targetDir = std::filesystem::path(outFile).parent_path();
+            std::filesystem::path target = targetDir.empty()
+                ? std::filesystem::path("libxgraphics.so")
+                : targetDir / "libxgraphics.so";
+            std::error_code copyEc;
+            std::filesystem::copy_file(xgSrc, target,
+                std::filesystem::copy_options::overwrite_existing, copyEc);
+            if (copyEc) {
+                addWarning("Could not copy libxgraphics.so next to the output: " + copyEc.message());
+            }
+        }
+    }
     int rc = std::system(cmd.c_str());
     if (rc != 0) {
         addError("linking failed: cc exited with code " + std::to_string(rc));
