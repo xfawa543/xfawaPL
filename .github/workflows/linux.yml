@@ -87,6 +87,28 @@ jobs:
           chmod +x "$SMOKE_PATH"
           xvfb-run -a --server-args="-screen 0 1024x768x24" "$SMOKE_PATH"
 
+      - name: Cross-backend verification (BMP + hash compare)
+        run: |
+          VERIFY_PATH=$(find build -name "backend_verify" -type f | head -1)
+          if [ -z "$VERIFY_PATH" ]; then
+            echo "Error: backend_verify binary not found"
+            find build -type f -name "*verify*"
+            exit 1
+          fi
+          echo "Found backend_verify at: $VERIFY_PATH"
+          chmod +x "$VERIFY_PATH"
+          mkdir -p verify_output
+          "$VERIFY_PATH" verify_output
+          echo "---- Verification output files ----"
+          ls -lh verify_output/
+
+      - name: Upload verification BMPs
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-verify-bmps
+          path: verify_output/*.bmp
+          if-no-files-found: warn
+
       - name: Locate xgraphics artifacts
         run: |
           echo "Searching for xgraphics build products..."
