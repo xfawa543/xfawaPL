@@ -150,6 +150,54 @@ if(WIN32)
     )
 endif()
 
+if(UNIX AND NOT APPLE)
+    # ------------------------------------------------------------------
+    # xgraphics Linux port (walking skeleton — Phase L1-L4 of
+    # docs/XRGRAPHICS_LINUX_PORT_PLAN.md).
+    #
+    # Architecture: a platform-independent runtime core (xfawa_runtime.cpp)
+    # talks ONLY to the XrPlatform abstraction (platform/XrPlatform.h);
+    # XrPlatformX11.cpp decides that the window is X11 and the GL context is
+    # GLX. The upper layer (generated programs / the xr_* ABI) never knows
+    # whether it is OpenGL-on-X11 or anything else.
+    #
+    # The full backend port (OpenGLBackend/CPUBackend/SDF/Mesh/XAA) lands in
+    # later phases; those sources are Win32-coupled today and are NOT part of
+    # this target.
+    # ------------------------------------------------------------------
+    find_package(X11 REQUIRED)
+    find_package(OpenGL REQUIRED)
+
+    add_library(xgraphics SHARED
+        src/rendercore/runtime/xfawa_runtime.cpp
+        src/rendercore/platform/XrPlatformX11.cpp
+        src/rendercore/window/xr_window_x11.cpp
+        src/rendercore/renderer/opengl/XrGLSurfaceX11.cpp
+    )
+    target_include_directories(xgraphics PRIVATE
+        ${CMAKE_SOURCE_DIR}/src/include
+        ${CMAKE_SOURCE_DIR}/src
+        ${CMAKE_SOURCE_DIR}/src/rendercore
+    )
+    target_link_libraries(xgraphics PRIVATE X11::X11 OpenGL::GL dl)
+    set_target_properties(xgraphics PROPERTIES
+        OUTPUT_NAME "xgraphics"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
+        LIBRARY_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/internal"
+        LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/internal"
+    )
+
+    # Smoke test: links against libxgraphics.so and exercises the core ABI
+    # (window create + present + event pump). Run under Xvfb in CI.
+    add_executable(xgraphics_smoke tests/xgraphics_smoke.cpp)
+    target_link_libraries(xgraphics_smoke PRIVATE xgraphics)
+    set_target_properties(xgraphics_smoke PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/internal"
+        RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/Debug/internal"
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release/internal"
+    )
+endif()
+
 # xruntime -- the freestanding runtime linked into every generated program:
 # printf family (exact big-integer %f/%g), heap, strings, parsing, math, time,
 # exit. No CRT references: MSVC /Zl omits defaultlib directives, /GS- drops
