@@ -1,10 +1,12 @@
 name: linux-build
 
-# Linux build of the compiler: console-language support (basic syntax).
-# Windowed programs are Windows-only for now (xraphics is a Win32 DLL).
+# Linux CI: builds the xfawac compiler (console language) AND the xgraphics
+# Linux port (X11 + GLX walking skeleton), then smoke-tests both.
 #
-# Downloads pre-built LLVM from xfawaPL_LLVM_build release.
-# Fast build: no LLVM compilation needed.
+# - xfawac: console-language compiler; windowed programs are enabled on Linux
+#   as the xgraphics port matures (docs/XRGRAPHICS_LINUX_PORT_PLAN.md).
+# - xgraphics: platform-abstraction runtime (XrPlatform) + X11/GLX platform
+#   layer. Smoke test runs under Xvfb (Mesa llvmpipe software GL).
 
 on:
   push:
@@ -32,38 +34,32 @@ jobs:
           unzip -q llvm-linux-x64.zip
           ls -lh llvm-linux/lib/cmake/llvm/LLVMConfig.cmake
 
-      - name: Configure xfawac
+      - name: Install X11 / GL / Xvfb (xgraphics)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libgl1-mesa-dev xvfb
+
+      - name: Configure
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_DIR="${{ github.workspace }}/llvm-linux/lib/cmake/llvm"
 
-      - name: Build xfawac
+      - name: Build (xfawac + xgraphics + smoke test)
         run: cmake --build build -j"$(nproc)"
 
       - name: Find and prepare runtime library
         run: |
-          echo "Searching for xruntime.a..."
-          find build -name "xruntime.a" -type f
-          
-          # Find the xruntime.a file
           RTLIB_PATH=$(find build -name "xruntime.a" -type f | head -1)
-          
           if [ -z "$RTLIB_PATH" ]; then
             echo "Error: xruntime.a not found anywhere in build/"
             exit 1
           fi
-          
-          echo "Found xruntime.a at: $RTLIB_PATH"
-          
-          # Create internal directory and copy it there
           mkdir -p build/internal
           cp "$RTLIB_PATH" build/internal/xruntime.a
-          
-          echo "Copied to build/internal/xruntime.a"
           ls -lh build/internal/xruntime.a
 
-      - name: Smoke test (basic syntax)
+      - name: Smoke test - compiler (console language)
         run: |
           cat > hello.xf <<'EOF'
           #hello {
@@ -79,11 +75,23 @@ jobs:
           ./build/xfawac hello.xf -o hello
           ./hello
 
-      - name: Upload artifacts
+      - name: Smoke test - xgraphics (Xvfb + Mesa software GL)
+        run: |
+          xvfb-run -a --server-args="-screen 0 1024x768x24" \
+            ./build/internal/xgraphics_smoke
+
+      - name: Upload artifacts (compiler)
         uses: actions/upload-artifact@v4
         with:
           name: xfawac-linux-x64
           path: |
             build/xfawac
             build/internal/xruntime.a
+          if-no-files-found: error
+
+      - name: Upload artifacts (xgraphics)
+        uses: actions/upload-artifact@v4
+        with:
+          name: xgraphics-linux-x64
+          path: build/internal/libxgraphics.so
           if-no-files-found: error
