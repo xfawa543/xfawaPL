@@ -101,6 +101,28 @@ jobs:
           echo "---- Verification output files ----"
           ls -lh verify_output/
 
+      - name: FFI smoke test (memory builtins + fnptr + C callback)
+        run: |
+          FFI_XF=tests/ffi_demo/ffi_builtins.xf
+          if [ ! -f "$FFI_XF" ]; then echo "Error: $FFI_XF missing"; exit 1; fi
+          ./build/xfawac "$FFI_XF" -o ffi_builtins
+          ./ffi_builtins
+
+      - name: GPU backend verification (GLX raster vs CPU reference)
+        run: |
+          GLVERIFY_PATH=$(find build -name "backend_verify_gl" -type f | head -1)
+          if [ -z "$GLVERIFY_PATH" ]; then
+            echo "Error: backend_verify_gl binary not found"
+            find build -type f -name "*verify*"
+            exit 1
+          fi
+          echo "Found backend_verify_gl at: $GLVERIFY_PATH"
+          chmod +x "$GLVERIFY_PATH"
+          mkdir -p verify_gl_output
+          xvfb-run -a --server-args="-screen 0 1024x768x24" "$GLVERIFY_PATH" verify_gl_output
+          echo "---- GPU verification output ----"
+          ls -lh verify_gl_output/
+
       - name: Upload artifacts (compiler)
         uses: actions/upload-artifact@v4
         with:
@@ -109,6 +131,13 @@ jobs:
             build/xfawac
             build/internal/xruntime.a
           if-no-files-found: error
+
+      - name: Upload GPU verification BMPs
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-verify-gl-bmps
+          path: verify_gl_output/*.bmp
+          if-no-files-found: warn
 
       - name: Upload artifacts (xgraphics)
         uses: actions/upload-artifact@v4
