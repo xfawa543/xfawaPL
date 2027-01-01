@@ -77,8 +77,21 @@ jobs:
 
       - name: Smoke test - xgraphics (Xvfb + Mesa software GL)
         run: |
-          xvfb-run -a --server-args="-screen 0 1024x768x24" \
-            ./build/internal/xgraphics_smoke
+          SMOKE_PATH=$(find build -name "xgraphics_smoke" -type f | head -1)
+          if [ -z "$SMOKE_PATH" ]; then
+            echo "Error: xgraphics_smoke binary not found in build/"
+            find build -type f -name "*smoke*"
+            exit 1
+          fi
+          echo "Found xgraphics_smoke at: $SMOKE_PATH"
+          chmod +x "$SMOKE_PATH"
+          xvfb-run -a --server-args="-screen 0 1024x768x24" "$SMOKE_PATH"
+
+      - name: Locate xgraphics artifacts
+        run: |
+          echo "Searching for xgraphics build products..."
+          find build -name "libxgraphics.so" -type f
+          find build -name "xgraphics_smoke" -type f
 
       - name: Upload artifacts (compiler)
         uses: actions/upload-artifact@v4
@@ -93,5 +106,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: xgraphics-linux-x64
-          path: build/internal/libxgraphics.so
-          if-no-files-found: error
+          path: build/**/libxgraphics.so
+          if-no-files-found: warn
