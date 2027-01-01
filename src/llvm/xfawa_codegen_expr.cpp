@@ -362,6 +362,22 @@ llvm::Value* LLVMCodegen::codegen(BinaryOp* expr) {
         return builder.CreateICmpNE(cmp, builder.getInt32(0), "strne");
     }
     
+    // FFI pointer comparison: ptr == null, ptr != null, ptr == ptr.
+    // When one side is a pointer and the other is an integer (typically 0 = null),
+    // coerce the integer side to a pointer so icmp works correctly.
+    if ((leftType->isPointerTy() && rightType->isIntegerTy()) ||
+        (leftType->isIntegerTy() && rightType->isPointerTy())) {
+        if (expr->op == BinaryOpType::EQUAL || expr->op == BinaryOpType::NOT_EQUAL) {
+            llvm::Type* ptrTy = leftType->isPointerTy() ? leftType : rightType;
+            leftVal = coerceValue(leftVal, ptrTy);
+            rightVal = coerceValue(rightVal, ptrTy);
+            if (expr->op == BinaryOpType::EQUAL) {
+                return builder.CreateICmpEQ(leftVal, rightVal, "ptreq");
+            }
+            return builder.CreateICmpNE(leftVal, rightVal, "ptrne");
+        }
+    }
+    
     if (leftType->isIntegerTy() && rightType->isIntegerTy()) {
         // If types don't match, convert to the larger type
         if (leftType->getIntegerBitWidth() > rightType->getIntegerBitWidth()) {

@@ -1,0 +1,55 @@
+// ffi_test.xf — FFI (Foreign Function Interface) usage examples
+//
+// Demonstrates: #ffi declarations, ptr type, null checks, memory builtins,
+// variadic C functions, and --link flag usage.
+//
+// Compile: xfawac ffi_test.xf -o ffi_test --link m
+
+// Declare C math library functions
+#ffi libm {
+    fn sqrt(x: double) -> double
+    fn sin(x: double) -> double
+    fn cos(x: double) -> double
+    fn pow(x: double, y: double) -> double
+}
+
+// Declare C I/O functions
+#ffi libc {
+    fn fopen(path: string, mode: string) -> ptr
+    fn fclose(file: ptr) -> int
+    fn fprintf(file: ptr, fmt: string, ...) -> int
+    fn puts(s: string) -> int
+    fn getpid() -> int
+}
+
+#ffi_test {
+    fn main() {
+        // ---- Basic FFI call ----
+        print("Testing FFI...")
+
+        double angle = 0.5
+        printf("sin(%.4f) = %.4f\n", angle, sin(angle))
+        printf("cos(%.4f) = %.4f\n", angle, cos(angle))
+        printf("sqrt(2) = %.6f\n", sqrt(2.0))
+        printf("2^10 = %.0f\n", pow(2.0, 10.0))
+
+        // ---- Pointer type + null check ----
+        ptr file = fopen("ffi_output.txt", "w")
+        if file != null {
+            printf("File opened successfully!\n")
+            fprintf(file, "Hello from xfawa FFI!\n")
+            fprintf(file, "Answer: %d\n", 42)
+            fclose(file)
+            print("File written and closed")
+        } else {
+            print("Failed to open file")
+        }
+
+        // ---- System call ----
+        int pid = getpid()
+        printf("Process ID: %d\n", pid)
+
+        // ---- puts (simpler than printf) ----
+        puts("Done with FFI test!")
+    }
+}

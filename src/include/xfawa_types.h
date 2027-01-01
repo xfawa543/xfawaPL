@@ -59,7 +59,9 @@ enum class NodeType {
 
     FUNCTION,
     MODULE,
-    PROGRAM
+    PROGRAM,
+    FFI_BLOCK,
+    FFI_DECLARATION
 };
 
 enum class VarType {
@@ -75,7 +77,9 @@ enum class VarType {
     ARRAY_FLOAT,
     ARRAY_DOUBLE,
     ARRAY_BOOL,
-    ARRAY_STRING
+    ARRAY_STRING,
+    PTR,       // opaque pointer (void* in C; passed to/from FFI functions)
+    FNPTR      // function pointer (C callback; created via fnptr(fn_name))
 };
 
 std::string varTypeToString(VarType type);
@@ -172,6 +176,11 @@ enum class TokenType {
     KEYWORD_OR,
     KEYWORD_CLASS,
     KEYWORD_LOOP,
+    KEYWORD_FFI,
+    KEYWORD_PTR,
+    KEYWORD_FNPTR,
+    KEYWORD_NULL,
+    PUNCTUATOR_ELLIPSIS,
 
     PUNCTUATOR_LPAREN,
     PUNCTUATOR_RPAREN,
@@ -282,6 +291,49 @@ struct ImportStatement : public Statement {
         else typeStr = "file";
         return "%import \"" + name + "\" (" + typeStr + ")";
     }
+};
+
+// ---- FFI (Foreign Function Interface) ----
+
+// One parameter in an FFI function declaration.
+// name: the parameter name (documentation only, C ABI is positional).
+// type: the VarType of the parameter (PTR, INT, etc.).
+struct FFIParam {
+    std::string name;
+    VarType type;
+    FFIParam(const std::string& n, VarType t) : name(n), type(t) {}
+};
+
+// One C function declaration inside a #ffi block.
+// This is a *declaration*, not a definition: it tells the compiler
+// "this function exists in a C library, here is its signature".
+// The compiler generates an LLVM IR `declare` for it; the linker resolves
+// the symbol at link time.
+struct FFIDeclaration {
+    std::string name;          // C function name (e.g. "fopen")
+    std::vector<FFIParam> params; // parameters in order
+    VarType returnType;        // return type (PTR, INT, VOID→use BOOL for now)
+    bool isVariadic;           // true when the last parameter is "..."
+    SourceLocation location;
+
+    FFIDeclaration(const std::string& n, const SourceLocation& loc)
+        : name(n), returnType(VarType::UNKNOWN), isVariadic(false), location(loc) {}
+};
+
+// A #ffi block: groups C function declarations under a library name.
+// The library name is documentation (tells the user which .so/.dll to link);
+// it does NOT automatically link — use --link for that.
+// Example:
+//   #ffi libc {
+//       fn fopen(path: string, mode: string) -> ptr
+//   }
+struct FFIBlock {
+    std::string libraryName;    // e.g. "libc", "libm", "user32"
+    std::vector<FFIDeclaration> declarations;
+    SourceLocation location;
+
+    FFIBlock(const std::string& name, const SourceLocation& loc)
+        : libraryName(name), location(loc) {}
 };
 
 }

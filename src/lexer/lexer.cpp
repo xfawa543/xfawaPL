@@ -34,7 +34,11 @@ const std::vector<std::pair<std::string, TokenType>> Lexer::keywords = {
     {"and", TokenType::KEYWORD_AND},
     {"or", TokenType::KEYWORD_OR},
     {"class", TokenType::KEYWORD_CLASS},
-    {"loop", TokenType::KEYWORD_LOOP}
+    {"loop", TokenType::KEYWORD_LOOP},
+    {"ffi", TokenType::KEYWORD_FFI},
+    {"ptr", TokenType::KEYWORD_PTR},
+    {"fnptr", TokenType::KEYWORD_FNPTR},
+    {"null", TokenType::KEYWORD_NULL}
 };
 
 const std::vector<std::pair<std::string, TokenType>> Lexer::punctuatuators = {

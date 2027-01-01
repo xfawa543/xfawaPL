@@ -583,6 +583,51 @@ void LLVMCodegen::collectCallArgTypes(Program* program) {
 bool LLVMCodegen::codegenProgram(Program* program) {
     collectCallArgTypes(program);
     
+    // ---- FFI declarations ----
+    // For each #ffi block, generate LLVM IR `declare` for every C function.
+    // These are ExternalLinkage declarations — the linker resolves the
+    // symbols at link time. No function bodies are generated here.
+    for (auto& ffi : program->ffiBlocks) {
+        for (auto& decl : ffi.declarations) {
+            // Map xfawa types to LLVM types.
+            std::vector<llvm::Type*> paramTypes;
+            for (auto& param : decl.params) {
+                llvm::Type* t;
+                switch (param.type) {
+                    case VarType::INT:    t = builder.getInt32Ty(); break;
+                    case VarType::LONG:   t = builder.getInt64Ty(); break;
+                    case VarType::FLOAT:  t = builder.getFloatTy(); break;
+                    case VarType::DOUBLE: t = builder.getDoubleTy(); break;
+                    case VarType::BOOL:   t = builder.getInt32Ty(); break;
+                    case VarType::STRING: t = builder.getPtrTy(); break;
+                    case VarType::PTR:    t = builder.getPtrTy(); break;
+                    case VarType::FNPTR:  t = builder.getPtrTy(); break;
+                    default:              t = builder.getPtrTy(); break;
+                }
+                paramTypes.push_back(t);
+            }
+            
+            // Return type.
+            llvm::Type* retType;
+            switch (decl.returnType) {
+                case VarType::INT:    retType = builder.getInt32Ty(); break;
+                case VarType::LONG:   retType = builder.getInt64Ty(); break;
+                case VarType::FLOAT:  retType = builder.getFloatTy(); break;
+                case VarType::DOUBLE: retType = builder.getDoubleTy(); break;
+                case VarType::BOOL:   retType = builder.getInt32Ty(); break;
+                case VarType::STRING: retType = builder.getPtrTy(); break;
+                case VarType::PTR:    retType = builder.getPtrTy(); break;
+                case VarType::FNPTR:  retType = builder.getPtrTy(); break;
+                default:              retType = builder.getVoidTy(); break; // UNKNOWN = void
+            }
+            
+            llvm::FunctionType* fnType = llvm::FunctionType::get(
+                retType, paramTypes, decl.isVariadic);
+            llvm::Function::Create(fnType, llvm::Function::ExternalLinkage,
+                                   decl.name, module);
+        }
+    }
+    
     for (auto& imp : program->imports) {
         if (!codegen(imp.get())) {
             return false;
@@ -1247,7 +1292,12 @@ bool LLVMCodegen::linkExecutable(const std::string& objFile, const std::string& 
         addError("xfawa runtime component missing. Please reinstall xfawa.");
         return false;
     }
-    std::string cmd = "cc \"" + objFile + "\" \"" + rtLib.string() + "\" -o \"" + outFile + "\"";
+    std::string cmd = "cc \"" + objFile + "\" \"" + rtLib.string() + "\"";
+    // Append FFI --link libraries: -l<name> for each.
+    for (const auto& lib : linkLibraries) {
+        cmd += " -l" + lib;
+    }
+    cmd += " -o \"" + outFile + "\"";
     if (hasWindowStatements) {
         // Window program: link libxgraphics.so (xr_* rendering ABI).
         // Search compiler-adjacent internal/ first, then system paths.

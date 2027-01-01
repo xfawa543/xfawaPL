@@ -56,6 +56,10 @@ llvm::Type* LLVMCodegen::getLLVMType(VarType type) {
             return builder.getInt1Ty();
         case VarType::STRING:
             return llvm::PointerType::get(context, 0);
+        case VarType::PTR:
+            return llvm::PointerType::get(context, 0);
+        case VarType::FNPTR:
+            return llvm::PointerType::get(context, 0);
         case VarType::ARRAY_INT:
             return llvm::PointerType::get(context, 0);
         case VarType::ARRAY_LONG:

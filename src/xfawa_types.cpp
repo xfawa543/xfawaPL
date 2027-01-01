@@ -17,6 +17,8 @@ std::string varTypeToString(VarType type) {
         case VarType::ARRAY_DOUBLE: return "double[]";
         case VarType::ARRAY_BOOL: return "bool[]";
         case VarType::ARRAY_STRING: return "string[]";
+        case VarType::PTR: return "ptr";
+        case VarType::FNPTR: return "fnptr";
         default: return "unknown";
     }
 }
@@ -102,6 +104,10 @@ std::string Token::toString() const {
         case TokenType::KEYWORD_FOR: typeStr = "for"; break;
         case TokenType::KEYWORD_WINDOW: typeStr = "window"; break;
         case TokenType::KEYWORD_INPUT: typeStr = "input"; break;
+        case TokenType::KEYWORD_FFI: typeStr = "ffi"; break;
+        case TokenType::KEYWORD_PTR: typeStr = "ptr"; break;
+        case TokenType::KEYWORD_FNPTR: typeStr = "fnptr"; break;
+        case TokenType::KEYWORD_NULL: typeStr = "null"; break;
         case TokenType::PUNCTUATOR_LPAREN: typeStr = "("; break;
         case TokenType::PUNCTUATOR_RPAREN: typeStr = ")"; break;
         case TokenType::PUNCTUATOR_LBRACE: typeStr = "{"; break;

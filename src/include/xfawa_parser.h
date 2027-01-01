@@ -41,6 +41,8 @@ private:
     void declareVariable(const std::string& name);
     
     std::unique_ptr<Module> parseModule();
+    FFIBlock parseFFIBlock();
+    VarType parseFFIType();
     std::unique_ptr<WindowStatement> parseWindowStatement();
     std::unique_ptr<ButtonStatement> parseButtonStatement();
     std::unique_ptr<TextStatement> parseTextStatement();

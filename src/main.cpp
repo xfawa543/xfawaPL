@@ -277,9 +277,15 @@ int main(int argc, char** argv) {
     std::string inputFile;
     std::string outputFile = "";
     std::string configFile;
+    std::vector<std::string> linkLibraries;  // --link <name> libraries
     
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
+        if (strcmp(argv[i], "--link") == 0) {
+            if (i + 1 < argc) {
+                linkLibraries.push_back(argv[i + 1]);
+                i++;
+            }
+        } else if (strcmp(argv[i], "-o") == 0 || strcmp(argv[i], "--output") == 0) {
             if (i + 1 < argc) {
                 outputFile = argv[i + 1];
                 i++;
@@ -548,6 +554,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<llvm::Module> module = std::make_unique<llvm::Module>("xfawa_module", context);
     
     xfawa::LLVMCodegen codegen(context, module.get(), config.opt_level);
+    codegen.setLinkLibraries(linkLibraries);
     codegen.setXraphicsLogEnabled(config.xraphics_log);
     
     if (!codegen.codegenProgram(program.get())) {

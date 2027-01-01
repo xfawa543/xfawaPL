@@ -70,12 +70,17 @@ private:
     int generatedWindowCount;
     int activeWindowId;
     bool xraphicsLogEnabled;
+    std::vector<std::string> linkLibraries;
     
 public:
     LLVMCodegen(llvm::LLVMContext& ctx, llvm::Module* mod);
     LLVMCodegen(llvm::LLVMContext& ctx, llvm::Module* mod, OptimizationLevel opt);
 
     void setXraphicsLogEnabled(bool enabled) { xraphicsLogEnabled = enabled; }
+    
+    // FFI: extra system libraries to link (--link <name>).
+    // These are appended to the link command as -l<name>.
+    void setLinkLibraries(const std::vector<std::string>& libs) { linkLibraries = libs; }
     
     static void initializeTargets();
     

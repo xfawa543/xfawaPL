@@ -811,6 +811,9 @@ class Program {
 public:
     std::vector<std::unique_ptr<Module>> modules;
     std::vector<std::unique_ptr<ImportStatement>> imports;
+    // FFI blocks: C function declarations grouped by library name.
+    // These live at the same level as modules — they are top-level constructs.
+    std::vector<FFIBlock> ffiBlocks;
     
     void addModule(std::unique_ptr<Module> mod) {
         modules.push_back(std::move(mod));
@@ -820,10 +823,17 @@ public:
         imports.push_back(std::move(imp));
     }
     
+    void addFFIBlock(const FFIBlock& block) {
+        ffiBlocks.push_back(std::move(block));
+    }
+    
     std::string toString() const {
         std::string result;
         for (const auto& imp : imports) {
             result += imp->toString() + "\n";
+        }
+        for (const auto& ffi : ffiBlocks) {
+            result += "#ffi " + ffi.libraryName + " { ... }\n";
         }
         for (const auto& mod : modules) {
             result += mod->toString() + "\n";

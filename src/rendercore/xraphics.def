@@ -1,0 +1,55 @@
+; xraphics.def -- DLL export surface for the xr_* C ABI.
+; The compiler's generated code declares these functions directly (see
+; initBuiltins in src/llvm/xfawa_llvm_codegen.cpp) and links the import
+; library produced from this def. Keep the list in sync with the compiler.
+LIBRARY xraphics
+EXPORTS
+    xraphics_version
+    xr_add_scene_object
+    xr_append_box
+    xr_begin_frame
+    xr_camera_create
+    xr_camera_get_fov
+    xr_camera_get_pitch
+    xr_camera_get_pos_x
+    xr_camera_get_pos_y
+    xr_camera_get_pos_z
+    xr_camera_get_yaw
+    xr_camera_look
+    xr_camera_move
+    xr_camera_set_fov
+    xr_camera_set_pitch
+    xr_camera_set_pos
+    xr_camera_set_yaw
+    xr_clear_canvas3d
+    xr_clear_scene_objects
+    xr_create_window
+    xr_draw_box
+    xr_draw_button
+    xr_draw_canvas3d
+    xr_draw_input
+    xr_draw_rect
+    xr_draw_text
+    xr_end_frame
+    xr_get_key
+    xr_get_mouse_button
+    xr_get_mouse_dx
+    xr_get_mouse_dy
+    xr_get_mouse_wheel
+    xr_get_mouse_x
+    xr_get_mouse_y
+    xr_input_frame_reset
+    xr_input_key_down
+    xr_input_key_up
+    xr_input_mouse_button
+    xr_input_mouse_move
+    xr_input_mouse_position_set
+    xr_input_mouse_wheel_add
+    xr_load_style
+    xr_poll_events
+    xr_set_canvas3d_auto_animate
+    xr_set_clear_color
+    xr_set_loop_callback
+    xr_set_xraphics_log
+    xr_should_close
+    xr_show_window

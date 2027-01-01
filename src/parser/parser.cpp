@@ -117,7 +117,23 @@ std::unique_ptr<Program> Parser::parseProgram() {
             } else {
                 break;
             }
-        } else if (peek().is(TokenType::PUNCTUATOR_HASH) || peek().is(TokenType::COLOR_LITERAL)) {
+        } else if (peek().is(TokenType::PUNCTUATOR_HASH)) {
+            // Check if this is "#ffi ..." or a module "#name {...}".
+            // We need to peek ahead: if the token after '#' is KEYWORD_FFI,
+            // it's an FFI block; otherwise it's a module.
+            if (current + 1 < tokens.size() && tokens[current + 1].is(TokenType::KEYWORD_FFI)) {
+                advance(); // consume '#'
+                FFIBlock block = parseFFIBlock();
+                program->addFFIBlock(std::move(block));
+            } else {
+                auto mod = parseModule();
+                if (mod) {
+                    program->addModule(std::move(mod));
+                } else {
+                    break;
+                }
+            }
+        } else if (peek().is(TokenType::COLOR_LITERAL)) {
             auto mod = parseModule();
             if (mod) {
                 program->addModule(std::move(mod));
@@ -125,12 +141,159 @@ std::unique_ptr<Program> Parser::parseProgram() {
                 break;
             }
         } else {
-            addError("Expected import or module definition");
+            addError("Expected import, ffi block, or module definition");
             break;
         }
     }
     
     return program;
+}
+
+// Parse a type name in an FFI declaration context.
+// Accepts: int, long, float, double, bool, string, ptr, fnptr
+// Also accepts arrays (int[], float[], etc.) — these map to PTR when used
+// in FFI parameter position (array decay).
+VarType Parser::parseFFIType() {
+    Token tok = peek();
+    advance();
+    
+    switch (tok.type) {
+        case TokenType::KEYWORD_INT:    return VarType::INT;
+        case TokenType::KEYWORD_LONG:   return VarType::LONG;
+        case TokenType::KEYWORD_FLOAT:  return VarType::FLOAT;
+        case TokenType::KEYWORD_DOUBLE: return VarType::DOUBLE;
+        case TokenType::KEYWORD_BOOL:   return VarType::BOOL;
+        case TokenType::KEYWORD_STRING: return VarType::STRING;
+        case TokenType::KEYWORD_PTR:    return VarType::PTR;
+        case TokenType::KEYWORD_FNPTR:  return VarType::FNPTR;
+        default:
+            addError("Unknown FFI type: '" + tok.text + "' at " + tok.location.toString());
+            return VarType::UNKNOWN;
+    }
+}
+
+// Parse an FFI block: `ffi <library_name> { fn <name>(<params>) -> <ret> ... }`
+// Called after the '#' has been consumed and we're looking at KEYWORD_FFI.
+// Grammar:
+//   ffi_block ::= "ffi" IDENTIFIER "{" ffi_decl* "}"
+//   ffi_decl  ::= "fn" IDENTIFIER "(" params? ")" ["->" type]
+//   params    ::= param ("," param)* ["," "..."]
+//              | "..."
+//   param     ::= IDENTIFIER ":" type
+FFIBlock Parser::parseFFIBlock() {
+    SourceLocation loc = peek().location;
+    
+    // We should be at KEYWORD_FFI (the '#' was already consumed by the caller).
+    if (!consume(TokenType::KEYWORD_FFI)) {
+        addError("Expected 'ffi' keyword");
+        return FFIBlock("error", loc);
+    }
+    
+    // Parse the library name (e.g. "libc", "user32").
+    if (!peek().is(TokenType::IDENTIFIER)) {
+        addError("Expected library name after 'ffi'");
+        return FFIBlock("error", loc);
+    }
+    std::string libName = peek().text;
+    advance();
+    
+    FFIBlock block(libName, loc);
+    
+    // Parse '{ ... }' containing function declarations.
+    if (!consume(TokenType::PUNCTUATOR_LBRACE)) {
+        addError("Expected '{' after ffi library name");
+        return block;
+    }
+    
+    while (!peek().is(TokenType::PUNCTUATOR_RBRACE) && !isAtEnd()) {
+        if (!peek().is(TokenType::KEYWORD_FN)) {
+            addError("Expected 'fn' inside ffi block, got '" + peek().text + "'");
+            break;
+        }
+        advance(); // consume 'fn'
+        
+        // Parse function name.
+        if (!peek().is(TokenType::IDENTIFIER)) {
+            addError("Expected function name inside ffi block");
+            break;
+        }
+        std::string fnName = peek().text;
+        advance();
+        
+        FFIDeclaration decl(fnName, loc);
+        
+        // Parse '('
+        if (!consume(TokenType::PUNCTUATOR_LPAREN)) {
+            addError("Expected '(' after ffi function name '" + fnName + "'");
+            break;
+        }
+        
+        // Parse parameters (or just '...' for variadic-only).
+        if (!peek().is(TokenType::PUNCTUATOR_RPAREN)) {
+            while (true) {
+                if (peek().is(TokenType::PUNCTUATOR_DOT_DOT_DOT)) {
+                    // C variadic: '...' at the end.
+                    advance();
+                    decl.isVariadic = true;
+                    break;
+                }
+                
+                // Parse parameter: name ':' type
+                if (!peek().is(TokenType::IDENTIFIER)) {
+                    addError("Expected parameter name in ffi function '" + fnName + "'");
+                    break;
+                }
+                std::string paramName = peek().text;
+                advance();
+                
+                if (!consume(TokenType::PUNCTUATOR_COLON)) {
+                    addError("Expected ':' after ffi parameter name '" + paramName + "'");
+                    break;
+                }
+                
+                VarType paramType = parseFFIType();
+                decl.params.push_back(FFIParam(paramName, paramType));
+                
+                if (peek().is(TokenType::PUNCTUATOR_COMMA)) {
+                    advance();
+                    continue;
+                }
+                break;
+            }
+        }
+        
+        // Parse ')'
+        if (!consume(TokenType::PUNCTUATOR_RPAREN)) {
+            addError("Expected ')' after ffi function parameters");
+            break;
+        }
+        
+        // Parse optional return type: '-> type' or '-> void'
+        if (peek().is(TokenType::PUNCTUATOR_ARROW)) {
+            advance();
+            if (peek().is(TokenType::IDENTIFIER) && peek().text == "void") {
+                decl.returnType = VarType::BOOL; // Use BOOL as "void" marker
+                // Actually, let's use UNKNOWN as void. Or better: we can just
+                // use BOOL and check for the convention. For now: BOOL = void.
+                // No: let's use PTR as void for FFI. Actually, let's just use
+                // BOOL and treat it specially. Or UNKNOWN.
+                decl.returnType = VarType::UNKNOWN; // UNKNOWN = void in this context
+            } else {
+                decl.returnType = parseFFIType();
+            }
+        }
+        // No '->' means the function returns nothing (void).
+        if (decl.returnType == VarType::UNKNOWN && !peek().is(TokenType::PUNCTUATOR_ARROW)) {
+            decl.returnType = VarType::UNKNOWN; // Already UNKNOWN, which means void here
+        }
+        
+        block.declarations.push_back(std::move(decl));
+    }
+    
+    // Parse '}'
+    consume(TokenType::PUNCTUATOR_RBRACE);
+    
+    return block;
 }
 
 std::unique_ptr<Module> Parser::parseModule() {
@@ -1027,6 +1190,9 @@ std::unique_ptr<Statement> Parser::parseStatement() {
     } else if (peek().is(TokenType::KEYWORD_STRING)) {
         advance();
         return parseTypedAssignmentStatement(VarType::STRING);
+    } else if (peek().is(TokenType::KEYWORD_PTR)) {
+        advance();
+        return parseTypedAssignmentStatement(VarType::PTR);
     } else if (peek().is(TokenType::PUNCTUATOR_LBRACE)) {
         return parseBlockStatement();
     } else if (peek().is(TokenType::IDENTIFIER)) {
@@ -1707,6 +1873,15 @@ std::unique_ptr<Expression> Parser::parsePrimary() {
     
     if (consume(TokenType::KEYWORD_FALSE)) {
         return std::make_unique<BooleanLiteral>(false, peek(-1).location);
+    }
+    
+    // null → a null pointer literal (used in FFI context: `if p != null`)
+    if (consume(TokenType::KEYWORD_NULL)) {
+        // Represent as a NumberLiteral with value 0 — the codegen layer
+        // will produce ConstantPointerNull when the target type is PTR.
+        // For simplicity, we use a NumberLiteral(0) which coerces to
+        // null pointer when assigned to a ptr variable or compared.
+        return std::make_unique<NumberLiteral>(0, peek(-1).location);
     }
     
     if (consume(TokenType::STRING_LITERAL)) {
