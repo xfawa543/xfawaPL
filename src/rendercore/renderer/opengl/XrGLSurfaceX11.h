@@ -33,9 +33,7 @@ struct GLStageStats;
 #ifndef GL_READ_ONLY
 #define GL_READ_ONLY 0x88B8
 #endif
-#ifndef GLuint64
-typedef unsigned long long GLuint64;
-#endif
+// GLuint64: provided by GL/gl.h on Linux (Mesa headers); no local typedef.
 
 // ---- GL 1.5 entry point typedefs (loaded dynamically; see LoadBaseFunctions) ----
 typedef void (*PFNGLGENBUFFERSPROC_LOCAL)(GLsizei n, GLuint* buffers);

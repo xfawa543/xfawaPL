@@ -75,30 +75,20 @@ Window xrWindowX11Create(int width, int height, const char* title,
     int screen = DefaultScreen(g_displayX11);
     Window root = RootWindow(g_displayX11, screen);
 
-    // Visual + colormap: prefer a truecolor visual for GLX.
+    // Default visual/colormap: simple and always works with Mesa llvmpipe
+    // under Xvfb (the default 24-bit TrueColor visual is GLX-capable there).
+    // GLX visual matching is the GL surface's concern (XrGLSurfaceX11).
     int depth = DefaultDepth(g_displayX11, screen);
-    XVisualInfo* vi = nullptr;
     Visual* visual = DefaultVisual(g_displayX11, screen);
-    Colormap colormap = DefaultColormap(g_displayX11, screen);
 
-    // Try to find a visually similar truecolor visual (for GLX compatibility).
-    XVisualInfo template_vi;
-    template_vi.screen = screen;
-    int nvi = 0;
-    XVisualInfo* visList = XGetVisualInfo(g_displayX11, VisualScreenMask, &template_vi, &nvi);
-    if (visList) {
-        // Prefer a visual with GLX support (direct rendering capable).
-        for (int i = 0; i < nvi; ++i) {
-            if (visList[i].depth == 24 || visList[i].depth == 32) {
-                vi = &visList[i];
-                visual = vi->visual;
-                colormap = vi->colormap;
-                break;
-            }
-        }
-    }
+    int winW = width > 0 ? width : 800;
+    int winH = height > 0 ? height : 600;
 
-    // Create the window.
+    // Clamp to screen size (rough work-area clamp).
+    Screen* scr = ScreenOfDisplay(g_displayX11, screen);
+    if (winW > scr->width) winW = scr->width;
+    if (winH > scr->height) winH = scr->height;
+
     XSetWindowAttributes attrs;
     attrs.background_pixel = BlackPixel(g_displayX11, screen);
     attrs.border_pixel = BlackPixel(g_displayX11, screen);
@@ -106,39 +96,15 @@ Window xrWindowX11Create(int width, int height, const char* title,
                        ButtonPressMask | ButtonReleaseMask |
                        PointerMotionMask | StructureNotifyMask;
 
-    XWindowAttributes wa;
-    XGetWindowAttributes(g_displayX11, root, &wa);
-
-    int winW = width > 0 ? width : 800;
-    int winH = height > 0 ? height : 600;
-
-    // Clamp to screen work area (rough: full screen minus a margin).
-    if (winW > wa.width) winW = wa.width;
-    if (winH > wa.height) winH = wa.height;
-
-    unsigned long valueMask = CWBackPixel | CWBorderPixel | CWEventMask |
-                              (vi ? CWVisual : 0) | (vi ? CWColormap : 0);
-    XSetWindowAttributes attrs2 = attrs;
-    if (vi) {
-        attrs2.visual = visual;
-        attrs2.colormap = colormap;
-    }
-
     g_windowX11 = XCreateWindow(
         g_displayX11, root,
         0, 0,               // position (WM decides)
         winW, winH,
         0,                  // border width
         depth, InputOutput,
-        vi ? vi->visual : visual,
-        valueMask, &attrs2);
-
-    if (vi) {
-        // XGetVisualInfo allocates; free it after we're done selecting.
-        // (We keep using visual/colormap which are copies of pointers into vi,
-        //  so free only after XCreateWindow — already done above.)
-    }
-    if (visList) XFree(visList);
+        visual,
+        CWBackPixel | CWBorderPixel | CWEventMask,
+        &attrs);
 
     if (!g_windowX11) {
         fprintf(stderr, "[xgraphics] XCreateWindow failed\n");
@@ -209,11 +175,7 @@ int xrWindowX11PollEvents() {
                 break;
             }
             case KeyPress: {
-                // Resolve keysym (handles keyboard layout).
-                KeySym keysym = NoSymbol;
-                KeySym keysymOut = NoSymbol;
-                Status status = XLookupKeysym(&ev.xkey, 0);
-                keysym = status;
+                KeySym keysym = XLookupKeysym(&ev.xkey, 0);
                 if (g_x11Callbacks.onKeyPress) {
                     g_x11Callbacks.onKeyPress(static_cast<unsigned long>(keysym));
                 }

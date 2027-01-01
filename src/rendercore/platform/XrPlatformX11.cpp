@@ -209,3 +209,5 @@ XrPlatform* xrPlatformCreate() {
 }
 
 } // namespace xgraphics
+
+#endif // __linux__
