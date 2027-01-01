@@ -1305,6 +1305,16 @@ bool LLVMCodegen::linkExecutable(const std::string& objFile, const std::string& 
     argStorage.push_back(objFile);
     argStorage.push_back(rtLib.string());
 
+    // System library search paths. A raw in-process lld::elf::link() call has
+    // no gcc-style driver in front of it, so the multiarch directories that
+    // `cc` would add automatically must be listed explicitly — without them
+    // -lc / -lm cannot be resolved (libc.so is a linker script that pulls
+    // libc.so.6 from /lib/x86_64-linux-gnu and libc_nonshared.a from
+    // /usr/lib/x86_64-linux-gnu).
+    argStorage.push_back("-L/usr/lib/x86_64-linux-gnu");
+    argStorage.push_back("-L/lib/x86_64-linux-gnu");
+    argStorage.push_back("-L/usr/lib");
+
     // System libraries needed for ELF linking.
     argStorage.push_back("-lc");
     argStorage.push_back("-lm");
